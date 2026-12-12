@@ -126,7 +126,7 @@
     const st = b.termuxStatus();
     if (st !== 'ok') return showModelResult(st === 'missing' ? 'Termux is not installed.' : 'Tap "Allow Convergence to control Termux" first.');
     if (await window.ClassroomCore.localModels(settings.localUrl)) { showModelResult('✓ The local model is already running.'); refreshStatus(); return; }
-    const r = String(b.startLocalModel(settings.modelFile, port, 4096, 4));
+    const r = String(b.startLocalModel(settings.modelFile, port, 8192, 4));
     if (r !== 'ok' && r !== 'true') {
       showModelResult('Could not start: ' + r);
       $('#statusPill').textContent = '🧠 local model: ' + r.slice(0, 60); $('#statusPill').className = 'pill bad';

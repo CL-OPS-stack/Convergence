@@ -80,6 +80,18 @@
     } catch (e) { return null; } finally { clearTimeout(tm); }
   }
 
+  // llama.cpp's server reports its context window at /props (Ollama and others: unknown → null).
+  async function localContextSize(baseUrl) {
+    const root = baseUrl.replace(/\/v1\/?$/, '');
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 2000);
+    try {
+      const r = await fetch(`${root}/props`, { signal: ctl.signal });
+      if (!r.ok) return null;
+      const j = await r.json();
+      return (j.default_generation_settings && j.default_generation_settings.n_ctx) || j.n_ctx || null;
+    } catch (e) { return null; } finally { clearTimeout(tm); }
+  }
+
   // ---------- prompts ----------
   const transcriptText = (history) => history.slice(-24).map((m) => {
     const who = m.agent ? `${(AGENTS[m.agent] || {}).name || m.agent} (${(AGENTS[m.agent] || {}).role || 'agent'})` : 'STUDENT';
@@ -106,6 +118,34 @@ Rules:
 - Be honest about open problems (the Riemann Hypothesis is unproven) and about uncertainty.
 - When library passages are provided, ground claims in them and cite [S#]; never fabricate citations, page numbers or quotes.
 - The student's own highlights/notes, if given, show what they care about; connect to them when relevant.`;
+  }
+
+  // Rough token estimate (≈3.2 characters per token for mixed English and maths).
+  const est = (str) => Math.ceil(String(str).length / 3.2);
+
+  function buildUser(hist, passages, notes, directive, name) {
+    return `Transcript so far:\n\n${transcriptText(hist)}\n\n`
+      + (passages.length ? `Library passages from the student's books/papers:\n\n${passagesText(passages)}\n\n` : '')
+      + (notes.length ? `The student's own highlights & notes in these books:\n${notesText(notes)}\n\n` : '')
+      + `Moderator's directive for you: ${directive || 'Respond in your role to the latest message.'}\n\nNow speak as ${name}.`;
+  }
+
+  // Shrinks the prompt until it fits a small local model: older turns go first, then pages are shortened.
+  function fitUser(system, history, ctx, directive, name, budget) {
+    let hist = history.slice(-10).map((m) => ({ agent: m.agent, content: m.content.slice(0, 3000) }));
+    let passages = ctx.passages.map((p) => Object.assign({}, p));
+    let notes = ctx.notes.slice();
+    let user = buildUser(hist, passages, notes, directive, name);
+    for (let guard = 0; budget && est(system) + est(user) > budget && guard < 60; guard++) {
+      if (hist.length > 2) hist = hist.slice(1);
+      else if (notes.length > 3) notes = notes.slice(0, 3);
+      else if (passages.some((p) => p.text.length > 500)) passages = passages.map((p) => Object.assign({}, p, { text: p.text.slice(0, Math.max(300, Math.floor(p.text.length * 0.8))) }));
+      else if (passages.length > 1) passages = passages.slice(0, -1);
+      else if (notes.length) notes = [];
+      else hist = hist.map((m) => ({ agent: m.agent, content: m.content.slice(0, Math.floor(m.content.length * 0.7)) }));
+      user = buildUser(hist, passages, notes, directive, name);
+    }
+    return user;
   }
 
   function clean(arr, n, fields) {
@@ -144,7 +184,7 @@ Rules:
         system: `You moderate a multi-agent math/physics classroom. Choose who speaks next (1-3 speakers, in order) and give each a one-sentence directive. Mode: ${(MODES[ctx.mode] || {}).name}. ${ctx.passages.length ? 'Library passages ARE available; include librarian when the question concerns the reading.' : 'No library passages.'} A classmate may ask a clarifying question the student might be too shy to ask.
 Roster:\n${roster}
 Reply with ONLY JSON: {"speakers":[{"agent":"<id>","directive":"..."}]}`,
-        messages: [{ role: 'user', content: transcriptText(history) || '(empty)' }],
+        messages: [{ role: 'user', content: transcriptText(history.slice(-6).map((m) => ({ agent: m.agent, content: m.content.slice(0, 700) }))) || '(empty)' }],
       });
       const json = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
       const speakers = (json.speakers || []).filter((s) => allowed.includes(s.agent)).slice(0, 3);
@@ -175,15 +215,22 @@ Reply with ONLY JSON: {"speakers":[{"agent":"<id>","directive":"..."}]}`,
           text = provider.id === 'demo' ? deps.demoReply(sp.agent, ctx, lastUser) : OfflineTutor.answer({ question: lastUser, passages: ctx.passages, notes: ctx.notes });
           for (const piece of text.match(/[\s\S]{1,40}/g) || []) emit('delta', { agent: sp.agent, text: piece });
         } else {
-          const user = `Transcript so far:\n\n${transcriptText(history)}\n\n`
-            + (ctx.passages.length ? `Library passages from the student's books/papers:\n\n${passagesText(ctx.passages)}\n\n` : '')
-            + (ctx.notes.length ? `The student's own highlights & notes in these books:\n${notesText(ctx.notes)}\n\n` : '')
-            + `Moderator's directive for you: ${sp.directive || 'Respond in your role to the latest message.'}\n\nNow speak as ${AGENTS[sp.agent].name}.`;
-          text = await chat(provider, {
-            model: deps.model, maxTokens: 2048, signal,
-            system: systemFor(sp.agent, ctx), messages: [{ role: 'user', content: user }],
+          const system = systemFor(sp.agent, ctx);
+          const maxTokens = deps.contextTokens ? 1024 : 2048;
+          const call = (ctxTokens) => chat(provider, {
+            model: deps.model, maxTokens, signal, system,
+            messages: [{ role: 'user', content: fitUser(system, history, ctx, sp.directive, AGENTS[sp.agent].name, ctxTokens ? ctxTokens - maxTokens - 96 : 0) }],
             onText: (t) => emit('delta', { agent: sp.agent, text: t }),
           });
+          try {
+            text = await call(deps.contextTokens);
+          } catch (e) {
+            // A local model with a smaller window than expected: retry once, sized to what it reported.
+            const m = /n_ctx"?\s*[:=]\s*(\d+)/.exec(e.message) || /context (?:size|length)[^\d]*(\d{3,6})/i.exec(e.message);
+            if (!m) throw e;
+            deps.contextTokens = Number(m[1]);
+            text = await call(deps.contextTokens);
+          }
         }
       } catch (e) {
         if (!(signal && signal.aborted)) emit('error', { agent: sp.agent, message: e.message });
@@ -194,5 +241,5 @@ Reply with ONLY JSON: {"speakers":[{"agent":"<id>","directive":"..."}]}`,
     emit('done', {});
   }
 
-  return { readSSE, anthropicChat, openaiChat, localModels, runClass, systemFor, transcriptText };
+  return { readSSE, anthropicChat, openaiChat, localModels, localContextSize, runClass, systemFor, transcriptText, fitUser, est };
 });

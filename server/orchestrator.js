@@ -10,7 +10,9 @@ async function runClass(body, key, emit, signal) {
   // Claude's moderator uses the fast model; a local model moderates itself.
   const moderatorModel = provider.id === 'anthropic' ? cfg.MODERATOR_MODEL : undefined;
   const model = provider.id === 'anthropic' ? (body.model || cfg.MODEL) : undefined;
-  await coreRun(body, { provider, chat: providers.chat, emit, signal, model, moderatorModel, demoReply });
+  const { localContextSize } = require('../public/js/classroom-core');
+  const contextTokens = provider.id === 'local' ? ((await localContextSize(cfg.LOCAL_LLM_URL)) || Number(process.env.LOCAL_LLM_CONTEXT || 4096)) : undefined;
+  await coreRun(body, { provider, chat: providers.chat, emit, signal, model, moderatorModel, demoReply, contextTokens });
 }
 
 module.exports = { runClass };

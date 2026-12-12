@@ -30,7 +30,8 @@
       ? Core.anthropicChat({ ...opts, key: s.apiKey })
       : Core.openaiChat({ ...opts, baseUrl: s.localUrl, model: s.localModel || 'qwen3:8b' });
     const isClaude = provider.id === 'anthropic';
-    await Core.runClass(body, { provider, chat, emit, signal, model: isClaude ? (s.model || 'claude-sonnet-5-5') : undefined, moderatorModel: isClaude ? 'claude-haiku-5-5' : undefined });
+    const contextTokens = provider.id === 'local' ? ((await Core.localContextSize(s.localUrl)) || 4096) : undefined;
+    await Core.runClass(body, { provider, chat, emit, signal, contextTokens, model: isClaude ? (s.model || 'claude-sonnet-5-5') : undefined, moderatorModel: isClaude ? 'claude-haiku-5-5' : undefined });
   }
 
   window.BrowserBrain = { status, run };

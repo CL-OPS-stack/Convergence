@@ -6,10 +6,15 @@ const http = require('http');
 const path = require('path');
 
 // --- fake OpenAI-compatible local model (stands in for Ollama) ---
+let lastPromptChars = 0;
 const fakeLLM = http.createServer((req, res) => {
   if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'fake-math:1b' }] }));
+  if (req.url.endsWith('/props')) return res.end(JSON.stringify({ default_generation_settings: { n_ctx: 4096 } }));
   let body = ''; req.on('data', (c) => body += c); req.on('end', () => {
     const j = JSON.parse(body);
+    const chars = j.messages.map((m) => m.content).join('').length; lastPromptChars = chars;
+    const tokens = Math.ceil(chars / 3.2) + (j.max_tokens || 0);
+    if (tokens > 4096) { res.statusCode = 400; return res.end(JSON.stringify({ error: { code: 400, message: `request (${tokens} tokens) exceeds the available context size (4096 tokens)`, type: 'exceed_context_size_error', n_prompt_tokens: tokens, n_ctx: 4096 } })); }
     if (!j.stream) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ choices: [{ message: { content: '<think>hmm</think>{"speakers":[{"agent":"professor","directive":"teach"},{"agent":"classmate","directive":"ask"}]}' } }] })); }
     res.setHeader('content-type', 'text/event-stream');
     for (const t of ['<think>secret</think>', 'Local ', 'answer: $\\zeta(2)=\\pi^2/6$']) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`);
@@ -62,6 +67,12 @@ fakeLLM.listen(0, async () => {
       assert(t.text.includes('Local ') && !t.text.includes('secret'), 'think blocks hidden');
       assert(t.events.filter((e) => e === 'agent_start').length === 2, 'moderator picked 2 speakers');
       ok('auto → local OpenAI-compatible model (Ollama-style), moderator picks speakers, <think> hidden');
+
+      // big page request into a 4096-token local model → trimmed to fit, no error
+      const bigPages = Array.from({ length: 6 }, (_, i) => ({ title: 'Book of Proof', page: 15 + i, text: 'A set is a collection of things. '.repeat(80), requested: true }));
+      t = await classTurn({ provider: 'local', passages: bigPages, agents: ['socrates'], only: 'socrates' });
+      assert(!t.text.includes('exceeds') && t.text.includes('Local '), 'fits local context: ' + t.text.slice(-300));
+      ok(`6 full pages fit a 4096-token local model (prompt trimmed to ${lastPromptChars} chars)`);
 
       // anthropic requested without key → offline fallback
       t = await classTurn({ provider: 'anthropic' });
