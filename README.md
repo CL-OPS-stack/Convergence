@@ -2,7 +2,18 @@
 
 Installable app · works offline · reads your books, arXiv papers, web articles and the **mathematics** folders of LUMEN-LIBRARIES-ARCHIVE.
 
-## Quick start
+## Use it in the browser (tablet, phone, any computer)
+
+**https://cl-ops-stack.github.io/Convergence/**: no install, no server. Tap *Install app* to add it to your home screen; it then works offline.
+
+- Claude: paste your API key in ⚙ Settings (called directly from your browser).
+- Lumen: add a read-only GitHub token in ⚙ Settings; only “mathematics” folders are opened.
+- Offline: books you added stay on the device; the offline librarian answers from them.
+- Server-only extras: full arXiv PDF import and reading arbitrary web pages.
+
+## Run it with the local server
+
+
 
 ```bash
 npm start                 # http://localhost:3000, then click "⬇ Install app"
@@ -56,6 +67,10 @@ Modes: Lecture · Seminar/debate · Socratic · Problem set · Reading group · 
 ## Project structure
 
 ```
+public/js/classroom-core.js   agents' turn loop, moderator, Claude + local-model clients (shared by server & browser)
+public/js/browser-brain.js    serverless mode (GitHub Pages)
+public/js/lumen-rules.js      "mathematics folders only" rule (shared)
+public/js/lumen-github.js     serverless Lumen access via GitHub API
 server/
   index.js            HTTP routes, static files
   config.js           env / .env settings

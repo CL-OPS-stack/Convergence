@@ -5,20 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Convergence — Multi-Agent Classroom</title>
 <meta name="theme-color" content="#7c5cff" />
-<link rel="manifest" href="/manifest.webmanifest" />
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
-<link rel="apple-touch-icon" href="/icons/icon-192.png" />
-<link rel="stylesheet" href="/vendor/katex/katex.min.css" />
-<link rel="stylesheet" href="/css/style.css" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="stylesheet" href="vendor/katex/katex.min.css" />
+<link rel="stylesheet" href="css/style.css" />
 <!-- all libraries are bundled locally so the app works offline -->
-<script defer src="/vendor/katex/katex.min.js"></script>
-<script defer src="/vendor/marked.umd.js"></script>
-<script defer src="/vendor/purify.min.js"></script>
-<script defer src="/vendor/jszip.min.js"></script>
-<script defer src="/js/render.js"></script>
-<script defer src="/js/offline-tutor.js"></script>
-<script defer src="/js/library.js"></script>
-<script defer src="/js/app.js"></script>
+<script defer src="vendor/katex/katex.min.js"></script>
+<script defer src="vendor/marked.umd.js"></script>
+<script defer src="vendor/purify.min.js"></script>
+<script defer src="vendor/jszip.min.js"></script>
+<script defer src="js/render.js"></script>
+<script defer src="js/agents.js"></script>
+<script defer src="js/offline-tutor.js"></script>
+<script defer src="js/classroom-core.js"></script>
+<script defer src="js/lumen-rules.js"></script>
+<script defer src="js/lumen-github.js"></script>
+<script defer src="js/browser-brain.js"></script>
+<script defer src="js/library.js"></script>
+<script defer src="js/app.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -138,6 +143,8 @@
         <option value="local">Local model only (Ollama / LM Studio / llama.cpp)</option>
         <option value="offline">Offline librarian only (no AI, answers from your books)</option>
       </select></label>
+    <label>Local model address <small>(Ollama: start it with OLLAMA_ORIGINS=* so the browser may connect)</small>
+      <input id="localUrlInput" placeholder="http://localhost:11434/v1" /></label>
     <label>Local model name <small id="localModelsHint"></small>
       <input id="localModelInput" placeholder="e.g. qwen3:8b, deepseek-r1:14b, gemma3:12b" /></label>
     <label>Claude model
@@ -146,6 +153,12 @@
         <option value="claude-opus-5-5">Claude Opus 5.5 (deepest)</option>
         <option value="claude-haiku-5-5">Claude Haiku 5.5 (fast)</option>
       </select></label>
+    <fieldset class="lumen-set">
+      <legend>Lumen archive on GitHub</legend>
+      <p id="serverlessHint" class="hint">No server here, so Convergence reads your archive straight from GitHub. Create a token at <b>github.com → Settings → Developer settings → Fine-grained tokens</b>: repository access <i>only</i> LUMEN-LIBRARIES-ARCHIVE, permission <b>Contents: Read-only</b>. Only “mathematics” folders are ever opened. The token stays in this browser.</p>
+      <label>Read-only GitHub token <input id="ghTokenInput" type="password" placeholder="github_pat_…" autocomplete="off" /></label>
+      <label>Archive repository <input id="lumenRepoInput" placeholder="CL-OPS-stack/LUMEN-LIBRARIES-ARCHIVE" /></label>
+    </fieldset>
     <label>Library passages per question <input id="kInput" type="number" min="0" max="8" value="5" /></label>
     <menu><button class="btn" value="cancel">Close</button><button class="btn primary" id="saveSettings" value="save">Save</button></menu>
   </form>

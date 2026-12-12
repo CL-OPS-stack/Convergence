@@ -23,7 +23,7 @@ async function status(key) {
 
 function chat(provider, opts) {
   if (provider.id === 'anthropic') return anthropic.chat({ ...opts, key: provider.key });
-  if (provider.id === 'local') return local.chat({ ...opts, model: opts.localModel || cfg.LOCAL_LLM_MODEL });
+  if (provider.id === 'local') return local.chat({ ...opts, model: provider.localModel || cfg.LOCAL_LLM_MODEL });
   throw new Error(`Provider ${provider.id} cannot chat`);
 }
 

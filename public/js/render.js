@@ -18,7 +18,7 @@
     if (!window.marked || !window.katex) return `<pre>${escapeHtml(src)}</pre>`;
     // protect fenced code first so $ inside code is untouched
     const codes = [];
-    let s = src.replace(/```[\s\S]*?(```|$)/g, (m) => { codes.push(m); return `\u0000C${codes.length - 1}\u0000`; });
+    let s = src.replace(/```[\s\S]*?(```|$)/g, (m) => { codes.push(m); return `\uE002${codes.length - 1}\uE003`; });
     const maths = [];
     s = s.replace(MATH_RE, (m) => {
       let display = false; let tex = m;
@@ -27,12 +27,12 @@
       else if (m.startsWith('\\(')) tex = m.slice(2, -2);
       else tex = m.slice(1, -1);
       maths.push(renderMath(tex, display));
-      return `\u0000M${maths.length - 1}\u0000`;
+      return `\uE000${maths.length - 1}\uE001`;
     });
-    s = s.replace(/\u0000C(\d+)\u0000/g, (_, i) => codes[+i]);
+    s = s.replace(/\uE002(\d+)\uE003/g, (_, i) => codes[+i]);
     let html = window.marked.parse(s, { breaks: false, gfm: true });
     html = window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
-    html = html.replace(/\u0000M(\d+)\u0000/g, (_, i) => maths[+i]);
+    html = html.replace(/\uE000(\d+)\uE001/g, (_, i) => maths[+i]);
     // citation chips [S1]
     html = html.replace(/\[S(\d+)\]/g, '<span class="cite" data-s="$1">S$1</span>');
     // referee tags

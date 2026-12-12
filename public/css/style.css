@@ -133,3 +133,5 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 .note { font-family: Inter, system-ui, sans-serif; font-size: 13px; padding: 6px 10px; border-left: 4px solid var(--c); background: var(--panel); border-radius: 6px; }
 .row .btn { flex: none; }
 .row { flex-wrap: wrap; }
+.lumen-set { border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 8px; padding: 8px 10px; }
+.lumen-set legend { font-size: 13px; color: var(--muted); }

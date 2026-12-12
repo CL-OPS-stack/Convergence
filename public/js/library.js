@@ -172,8 +172,8 @@
   function loadPdfJs() {
     // bundled locally (public/vendor/pdfjs) so PDFs open offline
     if (!pdfjsPromise) {
-      pdfjsPromise = import('/vendor/pdfjs/pdf.min.mjs').then((m) => {
-        m.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+      pdfjsPromise = import(new URL('vendor/pdfjs/pdf.min.mjs', document.baseURI).href).then((m) => {
+        m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
         return m;
       }).catch((e) => { pdfjsPromise = null; throw new Error('PDF reader failed to load: ' + e.message); });
     }

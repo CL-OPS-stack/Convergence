@@ -5,14 +5,12 @@ const fs = require('fs');
 const path = require('path');
 const cfg = require('../config');
 
-const EXT = new Set(['.pdf', '.epub', '.md', '.txt', '.tex', '.html', '.htm']);
-const SKIP = new Set(['.git', 'node_modules', '.obsidian', '.trash']);
+const rules = require('../../public/js/lumen-rules');
 
-function folderAllowed(relPath, word = cfg.LUMEN_FOLDER_WORD) {
-  const parts = relPath.split(/[\\/]/).filter(Boolean);
-  parts.pop(); // drop the file name
-  return parts.some((p) => p.toLowerCase().includes(word));
-}
+const EXT = new Set(rules.EXT.map((e) => `.${e}`));
+const SKIP = new Set(['.git', 'node_modules', '.obsidian', '.trash']);
+const folderAllowed = (rel, word = cfg.LUMEN_FOLDER_WORD) => rules.folderAllowed(rel, word);
+const { parseName } = rules;
 
 function walk(dir, base, out = []) {
   let entries = [];
@@ -24,13 +22,6 @@ function walk(dir, base, out = []) {
     else if (e.isFile()) out.push(path.relative(base, abs).split(path.sep).join('/'));
   }
   return out;
-}
-
-// "2016 - Mazur B , Stein W  - Prime numbers and the Riemann hypothesis.pdf"
-function parseName(file) {
-  const stem = path.basename(file).replace(/\.[^.]+$/, '');
-  const m = stem.match(/^(\d{4})\s*-\s*(.+?)\s+-\s+(.+)$/);
-  return m ? { year: m[1], author: m[2].replace(/\s+/g, ' ').trim(), title: m[3].trim() } : { year: '', author: '', title: stem };
 }
 
 function loadAnnotations(root) {
@@ -57,24 +48,7 @@ function list() {
     .filter((rel) => EXT.has(path.extname(rel).toLowerCase()) && folderAllowed(rel))
     .map((rel) => {
       const st = fs.statSync(path.join(root, rel));
-      const a = ann.get(rel);
-      const meta = parseName(rel);
-      const authors = a?.source?.authors?.map((x) => [x.given, x.family].filter(Boolean).join(' ')).filter(Boolean);
-      return {
-        path: rel,
-        folder: path.dirname(rel),
-        title: a?.source?.title || meta.title,
-        author: authors?.length ? authors.join(', ') : meta.author,
-        year: a?.source?.year || meta.year,
-        ext: path.extname(rel).slice(1).toLowerCase(),
-        size: st.size,
-        modified: st.mtimeMs,
-        progress: a?.progress ? { page: a.progress.page, pct: a.progress.pct } : null,
-        status: a?.source?.status || null,
-        notes: (a?.annotations || []).filter((x) => x.note || x.text).map((x) => ({
-          page: Number(x.loc?.page || x.pg) || null, text: x.text || '', note: x.note || '', tags: x.tags || [], color: x.color,
-        })),
-      };
+      return { ...rules.item(rel, st.size, ann.get(rel)), modified: st.mtimeMs };
     })
     .sort((x, y) => x.folder.localeCompare(y.folder) || x.title.localeCompare(y.title));
   return { available: true, root, word: cfg.LUMEN_FOLDER_WORD, items };
