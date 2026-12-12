@@ -1,32 +1,80 @@
-# Publishes the app (public/) to GitHub Pages on every push to main.
-# One-time setup: repo Settings → Pages → Build and deployment → Source: "GitHub Actions".
-name: Deploy to GitHub Pages
+# On every push to main: test, build the Android app, publish site + APK to GitHub Pages.
+#   Web app:     https://cl-ops-stack.github.io/Convergence/
+#   Android APK: https://cl-ops-stack.github.io/Convergence/Convergence.apk
+# On a published GitHub release, the APK is also attached to that release.
+name: Build and deploy
 on:
   push:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm test
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Build Android app
+        id: apk
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gradle -p android assembleRelease --no-daemon --stacktrace 2>&1 | tee android-build.log
+          cp android/app/build/outputs/apk/release/app-release.apk Convergence.apk
+
+      - name: Assemble site
+        run: |
+          cp -r public _site
+          if [ -f Convergence.apk ]; then cp Convergence.apk _site/Convergence.apk; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: public
+          path: _site
+
+      - name: Attach APK to release
+        if: github.event_name == 'release' && steps.apk.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" Convergence.apk --clobber
+
+      - name: Publish build status (branch ci-status)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/ci
+          echo "commit=${GITHUB_SHA} event=${GITHUB_EVENT_NAME} apk=${{ steps.apk.outcome }} date=$(date -u +%FT%TZ)" > /tmp/ci/status.txt
+          [ -f android-build.log ] && tail -n 400 android-build.log > /tmp/ci/android-build.log || true
+          [ -f Convergence.apk ] && sha256sum Convergence.apk >> /tmp/ci/status.txt || true
+          cd /tmp/ci && git init -q && git checkout -q -b ci-status && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "CI status ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-status
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4

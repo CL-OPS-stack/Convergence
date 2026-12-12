@@ -1,6 +1,6 @@
 // Service worker: caches the whole app (UI + bundled libraries) so Convergence opens with no internet.
 // Books/articles themselves live in IndexedDB (see js/library.js), so they are available offline too.
-const VERSION = 'convergence-v3';
+const VERSION = 'convergence-v4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/library.js', 'js/render.js', 'js/offline-tutor.js', 'js/agents.js', 'js/classroom-core.js',

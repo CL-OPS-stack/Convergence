@@ -279,8 +279,11 @@
 
   function exportSession() {
     const md = `# ${session.title}\n\n_${CFG.modes[session.mode].name} · ${session.field}_\n\n` + session.history.map((m) => `## ${m.agent ? `${CFG.agents[m.agent].name} (${CFG.agents[m.agent].role})` : 'Student'}\n\n${m.content}${m.passages ? `\n\n${m.passages.map((p, i) => `> [S${i + 1}] ${p.title}, p.${p.page}`).join('\n')}` : ''}`).join('\n\n');
+    const name = `${session.title.replace(/[^\w\- ]+/g, '').slice(0, 40) || 'session'}.md`;
+    // Inside the Android app, downloads go through the native bridge (saved to Downloads).
+    if (window.ConvergenceAndroid) return window.ConvergenceAndroid.saveFile(name, 'text/markdown', md);
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-    a.download = `${session.title.replace(/[^\w\- ]+/g, '').slice(0, 40) || 'session'}.md`; a.click();
+    a.download = name; a.click();
   }
 
   // ---------------- library UI ----------------
@@ -490,6 +493,9 @@
 
   // ---------------- installable offline app (PWA) ----------------
   function setupPwa() {
+    // The Android app already bundles every file, so it needs no service worker or install button.
+    if (window.ConvergenceAndroid) { document.documentElement.classList.add('in-app'); return; }
+    if (/github\.io$/.test(location.hostname)) $('#apkBtn').classList.remove('hidden');
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     let deferred = null;
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; $('#installBtn').classList.remove('hidden'); });

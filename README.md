@@ -11,6 +11,18 @@ Installable app · works offline · reads your books, arXiv papers, web articles
 - Offline: books you added stay on the device; the offline librarian answers from them.
 - Server-only extras: full arXiv PDF import and reading arbitrary web pages.
 
+## Android app
+
+**https://cl-ops-stack.github.io/Convergence/Convergence.apk** (rebuilt automatically on every update)
+
+1. Open the link on your tablet or phone and download the APK.
+2. Open the downloaded file; if asked, allow installing apps from your browser or file manager.
+3. Convergence appears on your home screen. Books you add stay on the device and work offline.
+
+Updates install over the old version and keep your library (every build uses the same signing key in `android/signing/`). The key is public in this repo, so only install Convergence APKs from this repository's link or its Releases.
+
+Source: `android/` (a small native wrapper; the web app in `public/` is bundled into the APK at build time).
+
 ## Run it with the local server
 
 

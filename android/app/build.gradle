@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The app bundles the same web app that GitHub Pages serves (../../public).
+def copyWeb = tasks.register('copyWeb', Copy) {
+    from('../../public')
+    into('src/main/assets/www')
+}
+preBuild.dependsOn(copyWeb)
+
+android {
+    namespace 'io.github.clopsstack.convergence'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.clopsstack.convergence'
+        minSdk 24
+        targetSdk 35
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName '0.2.0'
+    }
+
+    // A fixed key, so every new build installs over the previous one and keeps your library.
+    signingConfigs {
+        convergence {
+            storeFile file('../signing/convergence.jks')
+            storePassword 'convergence-app'
+            keyAlias 'convergence'
+            keyPassword 'convergence-app'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.convergence
+        }
+        debug {
+            signingConfig signingConfigs.convergence
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
