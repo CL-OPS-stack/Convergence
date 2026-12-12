@@ -119,7 +119,10 @@ Rules:
       mode: MODES[body.mode] ? body.mode : 'lecture',
       field: String(body.field || '').slice(0, 200),
       level: String(body.level || '').slice(0, 100),
-      agents: (Array.isArray(body.agents) ? body.agents : Object.keys(AGENTS)).filter((a) => AGENTS[a]),
+      agents: (() => {
+        const list = (Array.isArray(body.agents) ? body.agents : Object.keys(AGENTS)).filter((a) => AGENTS[a]);
+        return list.length ? list : ['professor', 'librarian']; // nobody ticked: keep the class running
+      })(),
       passages: clean(body.passages, 8, [['title', 200], ['page'], ['text', 2500], ['requested']]),
       notes: clean(body.notes, 12, [['title', 200], ['page'], ['text', 400], ['note', 400], ['tags']]),
     };

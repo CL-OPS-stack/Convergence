@@ -282,6 +282,8 @@
       const h = it.height || Math.abs(it.transform[3]) || 10;
       let str = mapMathFont(it.str, fonts[it.fontName]);
       if (isMathSymbolFont(fonts[it.fontName]) && /^[p-t]$/.test(str.trim())) str = '√';
+      // TeX math italic puts the script ℓ at the backquote position
+      if (str === '`' && /math|cmmi|ital|fourier/i.test(fonts[it.fontName] || '')) str = 'ℓ';
       const sameLine = cur && Math.abs(y - cur.y) <= 0.9 * Math.max(h, cur.h) && x >= cur.xEnd - 2 * h;
       // small glyphs above/below the line's baseline = exponents / indices
       if (sameLine && h < 0.85 * cur.h && /\S/.test(str) && str.trim().length <= 8) {
