@@ -9,6 +9,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.content.pm.PackageManager;
 import android.provider.MediaStore;
 import android.view.KeyEvent;
 import android.view.View;
@@ -44,6 +47,15 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/app/index.html";
     private static final int PICK_FILES = 41;
+    private static final int TERMUX_PERMISSION = 42;
+    private static final String TERMUX = "com.termux";
+    private static final String TERMUX_PERM = "com.termux.permission.RUN_COMMAND";
+    /** After this long in the background, the local model is stopped to save battery. */
+    private static final long STOP_AFTER_MS = 10 * 60 * 1000;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable stopLater = this::stopLocalModel;
+    private volatile boolean modelStartedByApp = false;
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -153,6 +165,60 @@ public class MainActivity extends Activity {
         filePathCallback = null;
     }
 
+    // ---------- local model in Termux: runs only while Convergence is in use ----------
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        handler.removeCallbacks(stopLater);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!modelStartedByApp) return;
+        if (isFinishing()) stopLocalModel();
+        else handler.postDelayed(stopLater, STOP_AFTER_MS);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacks(stopLater);
+        if (modelStartedByApp) stopLocalModel();
+        super.onDestroy();
+    }
+
+    private boolean termuxInstalled() {
+        try { getPackageManager().getPackageInfo(TERMUX, 0); return true; }
+        catch (PackageManager.NameNotFoundException e) { return false; }
+    }
+
+    private boolean termuxPermitted() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || checkSelfPermission(TERMUX_PERM) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Runs a shell command in Termux's background service (needs allow-external-apps=true in Termux). */
+    private boolean runInTermux(String command) {
+        if (!termuxInstalled() || !termuxPermitted()) return false;
+        Intent i = new Intent("com.termux.RUN_COMMAND");
+        i.setClassName(TERMUX, "com.termux.app.RunCommandService");
+        i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
+        i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[] { "-lc", command });
+        i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
+        i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i); else startService(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void stopLocalModel() {
+        runInTermux("pkill -f llama-server; termux-wake-unlock");
+        modelStartedByApp = false;
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
@@ -201,6 +267,36 @@ public class MainActivity extends Activity {
     private class Bridge {
         @JavascriptInterface
         public boolean isApp() { return true; }
+
+        /** "missing" (Termux not installed), "no-permission", or "ok". */
+        @JavascriptInterface
+        public String termuxStatus() {
+            if (!termuxInstalled()) return "missing";
+            return termuxPermitted() ? "ok" : "no-permission";
+        }
+
+        @JavascriptInterface
+        public void requestTermuxPermission() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) runOnUiThread(() -> requestPermissions(new String[] { TERMUX_PERM }, TERMUX_PERMISSION));
+        }
+
+        /** Starts llama-server in Termux unless it is already running. */
+        @JavascriptInterface
+        public boolean startLocalModel(String modelFile, int port, int context, int threads) {
+            String file = modelFile.replaceAll("[^\\w.\\-/]", "").replace("..", "");
+            String cmd = "pgrep -f llama-server >/dev/null || { termux-wake-lock; nohup llama-server -m \"$HOME/" + file + "\" -c " + context
+                    + " -t " + threads + " --host 127.0.0.1 --port " + port + " > \"$HOME/convergence-model.log\" 2>&1 & }";
+            boolean ok = runInTermux(cmd);
+            if (ok) modelStartedByApp = true;
+            return ok;
+        }
+
+        @JavascriptInterface
+        public boolean stopLocalModel() {
+            if (!termuxInstalled() || !termuxPermitted()) return false;
+            MainActivity.this.stopLocalModel();
+            return true;
+        }
 
         @JavascriptInterface
         public void saveFile(String name, String mime, String text) {

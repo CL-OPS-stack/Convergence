@@ -5,7 +5,7 @@
   const esc = (s) => window.Render.escapeHtml(String(s ?? ''));
 
   let CFG = null;
-  let settings = { apiKey: '', model: 'claude-sonnet-5-5', k: 5, provider: 'auto', localModel: '', localUrl: 'http://localhost:11434/v1', githubToken: '', lumenRepo: 'CL-OPS-stack/LUMEN-LIBRARIES-ARCHIVE', ...LS.get('cv-settings', {}) };
+  let settings = { apiKey: '', model: 'claude-sonnet-5-5', k: 5, provider: 'auto', localModel: '', localUrl: 'http://localhost:11434/v1', githubToken: '', autoLocal: true, modelFile: 'Qwen3-4B-Q4_K_M.gguf', lumenRepo: 'CL-OPS-stack/LUMEN-LIBRARIES-ARCHIVE', ...LS.get('cv-settings', {}) };
   let serverUp = true;
   let status = {};
   let sessions = LS.get('cv-sessions', []);
@@ -41,6 +41,11 @@
     renderStatus();
     window.addEventListener('online', refreshStatus); window.addEventListener('offline', refreshStatus);
     setInterval(refreshStatus, 30000);
+    if (bridge()) {
+      $('#termuxPermBtn').onclick = () => { bridge().requestTermuxPermission(); setTimeout(renderTermuxHint, 4000); };
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureLocalModel(); });
+      ensureLocalModel();
+    }
     await window.Library.load(); renderDocs();
     session = sessions[0] || newSession(); applySessionToUI(); renderSessions(); renderMessages();
   }
@@ -83,14 +88,48 @@
       $('#providerSel').value = settings.provider; $('#localModelInput').value = settings.localModel;
       $('#localUrlInput').value = settings.localUrl; $('#ghTokenInput').value = settings.githubToken; $('#lumenRepoInput').value = settings.lumenRepo;
       $('#serverlessHint').classList.toggle('hidden', serverUp);
+      $('#autoLocalInput').checked = settings.autoLocal; $('#modelFileInput').value = settings.modelFile;
+      renderTermuxHint();
       $('#localModelsHint').textContent = status.localModels?.length ? `(running: ${status.localModels.slice(0, 6).join(', ')})` : status.localModel ? `(server default: ${status.localModel})` : '';
       dlg.showModal();
     };
     $('#saveSettings').onclick = () => {
       settings = { apiKey: $('#apiKeyInput').value.trim(), model: $('#modelSel').value, k: Math.max(0, Math.min(8, +$('#kInput').value || 0)), provider: $('#providerSel').value, localModel: $('#localModelInput').value.trim(),
-        localUrl: $('#localUrlInput').value.trim() || 'http://localhost:11434/v1', githubToken: $('#ghTokenInput').value.trim(), lumenRepo: $('#lumenRepoInput').value.trim() || 'CL-OPS-stack/LUMEN-LIBRARIES-ARCHIVE' };
-      LS.set('cv-settings', settings); refreshStatus();
+        localUrl: $('#localUrlInput').value.trim() || 'http://localhost:11434/v1', githubToken: $('#ghTokenInput').value.trim(), lumenRepo: $('#lumenRepoInput').value.trim() || 'CL-OPS-stack/LUMEN-LIBRARIES-ARCHIVE',
+        autoLocal: $('#autoLocalInput').checked, modelFile: $('#modelFileInput').value.trim() || 'Qwen3-4B-Q4_K_M.gguf' };
+      LS.set('cv-settings', settings); refreshStatus(); ensureLocalModel();
     };
+  }
+
+  // ---------- Android app: start the Termux model only while Convergence is in use ----------
+  const bridge = () => window.ConvergenceAndroid;
+  function localPort() {
+    try { const u = new URL(settings.localUrl); return ['127.0.0.1', 'localhost'].includes(u.hostname) ? Number(u.port || 80) : 0; } catch { return 0; }
+  }
+  function renderTermuxHint() {
+    if (!bridge()) return;
+    const st = bridge().termuxStatus();
+    $('#termuxPermBtn').classList.toggle('hidden', st !== 'no-permission');
+    $('#termuxHint').innerHTML = st === 'missing' ? 'Install <b>Termux</b> from F-Droid, then install the model (see the README).'
+      : st === 'no-permission' ? 'Tap the button below, then allow <b>Run commands in Termux environment</b>.'
+      : 'Ready. One-time step in Termux: <code>echo allow-external-apps=true >> ~/.termux/termux.properties</code>, then restart Termux.';
+  }
+  let starting = false;
+  async function ensureLocalModel() {
+    const b = bridge();
+    if (!b || !settings.autoLocal || starting || ['anthropic', 'offline'].includes(settings.provider)) return;
+    const port = localPort();
+    if (!port || b.termuxStatus() !== 'ok') return;
+    if (await window.ClassroomCore.localModels(settings.localUrl)) { refreshStatus(); return; }
+    if (!b.startLocalModel(settings.modelFile, port, 4096, 4)) return;
+    starting = true;
+    $('#statusPill').textContent = '🧠 starting local model…'; $('#statusPill').className = 'pill warn';
+    for (let i = 0; i < 60; i++) { // up to ~3 minutes while the model loads
+      await new Promise((r) => setTimeout(r, 3000));
+      if (await window.ClassroomCore.localModels(settings.localUrl)) { starting = false; return refreshStatus(); }
+    }
+    starting = false;
+    $('#statusPill').textContent = '🧠 local model did not start (see Settings)'; $('#statusPill').className = 'pill bad';
   }
 
   function keyHeaders() { return settings.apiKey ? { 'x-api-key': settings.apiKey } : {}; }

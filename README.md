@@ -21,6 +21,14 @@ Installable app · works offline · reads your books, arXiv papers, web articles
 
 Updates install over the old version and keep your library (every build uses the same signing key in `android/signing/`). The key is public in this repo, so only install Convergence APKs from this repository's link or its Releases.
 
+### Local AI on the tablet (Termux), only while the app is open
+
+1. Install **Termux** from F-Droid. In Termux: `pkg install llama-cpp wget`, then download a model into Termux's home folder, e.g. `wget https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf`.
+2. Once: `echo allow-external-apps=true >> ~/.termux/termux.properties`, then close and reopen Termux.
+3. In Convergence: ⚙ → *Allow Convergence to control Termux* → allow. Keep *Start the model when Convergence opens* ticked.
+
+Convergence starts the model when opened, and stops it when closed or after 10 minutes in the background.
+
 Source: `android/` (a small native wrapper; the web app in `public/` is bundled into the APK at build time).
 
 ## Run it with the local server

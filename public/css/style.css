@@ -135,3 +135,7 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 .row { flex-wrap: wrap; }
 .lumen-set { border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 8px; padding: 8px 10px; }
 .lumen-set legend { font-size: 13px; color: var(--muted); }
+
+/* Android-app-only settings */
+.app-only { display: none !important; }
+.in-app .app-only { display: grid !important; }
