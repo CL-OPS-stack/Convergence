@@ -81,4 +81,8 @@ data/                 local Lumen copy (git-ignored)
 - [SimClass](https://github.com/THU-MAIC/SimClass): class roles + class-control mechanism (NAACL 2025)
 - [MathCrew](https://github.com/freesoft/mathcrew): CrewAI math tutor with a Gemini + Ollama hybrid
 
-Licenses of bundled libraries: KaTeX (MIT), marked (MIT), DOMPurify (MPL-2.0/Apache-2.0), JSZip (MIT/GPL-3.0), pdf.js (Apache-2.0).
+## License & credit
+
+- Code: **GNU AGPL-3.0-or-later**. Copyright © 2026 C.L. C. Carano-o ([ORCID 0009-0000-9174-4790](https://orcid.org/0009-0000-9174-4790)). See `LICENSE` and `NOTICE`.
+- Cite via `CITATION.cff` (GitHub: "Cite this repository").
+- Bundled libraries: KaTeX (MIT), marked (MIT), DOMPurify (MPL-2.0/Apache-2.0), JSZip (MIT/GPL-3.0), pdf.js (Apache-2.0).

@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata below."
 title: "Convergence: Multi-Agent Classroom for Mathematics and Theoretical Physics"
 type: software
+license: AGPL-3.0-or-later
 authors:
   - family-names: "Carano-o"
     given-names: "C.L. C."
