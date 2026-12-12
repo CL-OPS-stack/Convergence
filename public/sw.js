@@ -1,13 +1,13 @@
 // Service worker: caches the whole app (UI + bundled libraries) so Convergence opens with no internet.
 // Books/articles themselves live in IndexedDB (see js/library.js), so they are available offline too.
-const VERSION = 'convergence-v4';
+const VERSION = 'convergence-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/library.js', 'js/render.js', 'js/offline-tutor.js', 'js/agents.js', 'js/classroom-core.js',
   'js/lumen-rules.js', 'js/lumen-github.js', 'js/browser-brain.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/katex/katex.min.js', 'vendor/katex/katex.min.css', 'vendor/marked.umd.js', 'vendor/purify.min.js',
-  'vendor/jszip.min.js', 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
+  'js/polyfills.js', 'vendor/pdfjs/worker-boot.mjs', 'vendor/jszip.min.js', 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
 ];
 // Works at the site root (local server) and under a sub-path (GitHub Pages /Convergence/).
 const BASE = new URL('./', self.location).pathname;

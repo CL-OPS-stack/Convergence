@@ -173,7 +173,7 @@
     // bundled locally (public/vendor/pdfjs) so PDFs open offline
     if (!pdfjsPromise) {
       pdfjsPromise = import(new URL('vendor/pdfjs/pdf.min.mjs', document.baseURI).href).then((m) => {
-        m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
+        m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/worker-boot.mjs', document.baseURI).href;
         return m;
       }).catch((e) => { pdfjsPromise = null; throw new Error('PDF reader failed to load: ' + e.message); });
     }
