@@ -5,7 +5,7 @@ type: software
 license: AGPL-3.0-or-later
 authors:
   - family-names: "Carano-o"
-    given-names: "C.L. C."
+    given-names: "Carynn Louise Cabrera"
     orcid: "https://orcid.org/0009-0000-9174-4790"
     affiliation: "Independent Polymath"
 repository-code: "https://github.com/CL-OPS-stack/Convergence"

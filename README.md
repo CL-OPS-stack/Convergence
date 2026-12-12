@@ -98,6 +98,6 @@ data/                 local Lumen copy (git-ignored)
 
 ## License & credit
 
-- Code: **GNU AGPL-3.0-or-later**. Copyright © 2026 C.L. C. Carano-o ([ORCID 0009-0000-9174-4790](https://orcid.org/0009-0000-9174-4790)). See `LICENSE` and `NOTICE`.
+- Code: **GNU AGPL-3.0-or-later**. Copyright © 2026 Carynn Louise Cabrera Carano-o ([ORCID 0009-0000-9174-4790](https://orcid.org/0009-0000-9174-4790)). See `LICENSE` and `NOTICE`.
 - Cite via `CITATION.cff` (GitHub: "Cite this repository").
 - Bundled libraries: KaTeX (MIT), marked (MIT), DOMPurify (MPL-2.0/Apache-2.0), JSZip (MIT/GPL-3.0), pdf.js (Apache-2.0).
