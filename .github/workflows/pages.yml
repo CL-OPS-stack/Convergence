@@ -65,6 +65,7 @@ jobs:
           echo "commit=${GITHUB_SHA} event=${GITHUB_EVENT_NAME} apk=${{ steps.apk.outcome }} date=$(date -u +%FT%TZ)" > /tmp/ci/status.txt
           [ -f android-build.log ] && tail -n 400 android-build.log > /tmp/ci/android-build.log || true
           [ -f Convergence.apk ] && sha256sum Convergence.apk >> /tmp/ci/status.txt || true
+          [ -f Convergence.apk ] && unzip -l Convergence.apk > /tmp/ci/apk-contents.txt || true
           cd /tmp/ci && git init -q && git checkout -q -b ci-status && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "CI status ${GITHUB_SHA}"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-status
