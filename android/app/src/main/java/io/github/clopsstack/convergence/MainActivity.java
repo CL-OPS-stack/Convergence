@@ -197,9 +197,11 @@ public class MainActivity extends Activity {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || checkSelfPermission(TERMUX_PERM) == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Runs a shell command in Termux's background service (needs allow-external-apps=true in Termux). */
-    private boolean runInTermux(String command) {
-        if (!termuxInstalled() || !termuxPermitted()) return false;
+    /** Runs a shell command in Termux's background service (needs allow-external-apps=true in Termux).
+     *  Returns "ok" or a short reason it could not be started. */
+    private String runInTermux(String command) {
+        if (!termuxInstalled()) return "Termux is not installed";
+        if (!termuxPermitted()) return "Permission 'Run commands in Termux environment' not granted";
         Intent i = new Intent("com.termux.RUN_COMMAND");
         i.setClassName(TERMUX, "com.termux.app.RunCommandService");
         i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
@@ -207,10 +209,12 @@ public class MainActivity extends Activity {
         i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
         i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i); else startService(i);
-            return true;
+            android.content.ComponentName c = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? startForegroundService(i) : startService(i);
+            return c == null ? "Termux's command service was not found (update Termux from F-Droid)" : "ok";
+        } catch (SecurityException e) {
+            return "Blocked by the system: " + e.getMessage();
         } catch (Exception e) {
-            return false;
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
         }
     }
 
@@ -282,13 +286,13 @@ public class MainActivity extends Activity {
 
         /** Starts llama-server in Termux unless it is already running. */
         @JavascriptInterface
-        public boolean startLocalModel(String modelFile, int port, int context, int threads) {
+        public String startLocalModel(String modelFile, int port, int context, int threads) {
             String file = modelFile.replaceAll("[^\\w.\\-/]", "").replace("..", "");
             String cmd = "pgrep -f llama-server >/dev/null || { termux-wake-lock; nohup llama-server -m \"$HOME/" + file + "\" -c " + context
                     + " -t " + threads + " --host 127.0.0.1 --port " + port + " > \"$HOME/convergence-model.log\" 2>&1 & }";
-            boolean ok = runInTermux(cmd);
-            if (ok) modelStartedByApp = true;
-            return ok;
+            String r = runInTermux(cmd);
+            if ("ok".equals(r)) modelStartedByApp = true;
+            return r;
         }
 
         @JavascriptInterface

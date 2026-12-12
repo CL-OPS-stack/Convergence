@@ -42,6 +42,7 @@
     window.addEventListener('online', refreshStatus); window.addEventListener('offline', refreshStatus);
     setInterval(refreshStatus, 30000);
     if (bridge()) {
+      $('#startModelBtn').onclick = () => ensureLocalModel(true);
       $('#termuxPermBtn').onclick = () => { bridge().requestTermuxPermission(); setTimeout(renderTermuxHint, 4000); };
       document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureLocalModel(); });
       ensureLocalModel();
@@ -115,20 +116,31 @@
       : 'Ready. One-time step in Termux: <code>echo allow-external-apps=true >> ~/.termux/termux.properties</code>, then restart Termux.';
   }
   let starting = false;
-  async function ensureLocalModel() {
+  function showModelResult(msg) { const el = $('#startModelResult'); if (el) el.textContent = msg; }
+  async function ensureLocalModel(manual) {
     const b = bridge();
-    if (!b || !settings.autoLocal || starting || ['anthropic', 'offline'].includes(settings.provider)) return;
+    if (!b || starting) return;
+    if (!manual && (!settings.autoLocal || ['anthropic', 'offline'].includes(settings.provider))) return;
     const port = localPort();
-    if (!port || b.termuxStatus() !== 'ok') return;
-    if (await window.ClassroomCore.localModels(settings.localUrl)) { refreshStatus(); return; }
-    if (!b.startLocalModel(settings.modelFile, port, 4096, 4)) return;
+    if (!port) return showModelResult('The local model address must be on this tablet (localhost or 127.0.0.1).');
+    const st = b.termuxStatus();
+    if (st !== 'ok') return showModelResult(st === 'missing' ? 'Termux is not installed.' : 'Tap "Allow Convergence to control Termux" first.');
+    if (await window.ClassroomCore.localModels(settings.localUrl)) { showModelResult('✓ The local model is already running.'); refreshStatus(); return; }
+    const r = String(b.startLocalModel(settings.modelFile, port, 4096, 4));
+    if (r !== 'ok' && r !== 'true') {
+      showModelResult('Could not start: ' + r);
+      $('#statusPill').textContent = '🧠 local model: ' + r.slice(0, 60); $('#statusPill').className = 'pill bad';
+      return;
+    }
     starting = true;
+    showModelResult('Start request sent to Termux. Loading the model (up to ~1 minute)…');
     $('#statusPill').textContent = '🧠 starting local model…'; $('#statusPill').className = 'pill warn';
-    for (let i = 0; i < 60; i++) { // up to ~3 minutes while the model loads
-      await new Promise((r) => setTimeout(r, 3000));
-      if (await window.ClassroomCore.localModels(settings.localUrl)) { starting = false; return refreshStatus(); }
+    for (let i = 0; i < 60; i++) {
+      await new Promise((res) => setTimeout(res, 3000));
+      if (await window.ClassroomCore.localModels(settings.localUrl)) { starting = false; showModelResult('✓ Local model running.'); return refreshStatus(); }
     }
     starting = false;
+    showModelResult('Termux received the request, but the model did not answer within 3 minutes. In Termux run: cat ~/convergence-model.log');
     $('#statusPill').textContent = '🧠 local model did not start (see Settings)'; $('#statusPill').className = 'pill bad';
   }
 
