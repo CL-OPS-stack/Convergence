@@ -1,13 +1,17 @@
 {
   "name": "convergence-classroom",
-  "version": "0.1.0",
-  "description": "Multi-agent interactive classroom for mathematics and theoretical physics, with a reading desk for books and papers.",
-  "main": "server.js",
+  "version": "0.2.0",
+  "description": "Multi-agent classroom for mathematics & theoretical physics. Reads your books (incl. LUMEN archive mathematics folders) and works offline.",
+  "main": "server/index.js",
   "scripts": {
-    "start": "node server.js",
-    "demo": "DEMO=1 node server.js",
+    "start": "node server/index.js",
+    "demo": "DEMO=1 node server/index.js",
+    "offline": "CONVERGENCE_PROVIDER=offline node server/index.js",
+    "sync:lumen": "node scripts/sync-lumen.js",
     "test": "node test/smoke.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "license": "MIT"
 }

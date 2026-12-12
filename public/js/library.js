@@ -56,9 +56,7 @@
     },
 
     async fromPdf(buf, title, source, onProgress) {
-      const pdfjs = window.pdfjsLib;
-      if (!pdfjs) throw new Error('PDF reader not loaded (check internet connection)');
-      pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const pdfjs = await loadPdfJs();
       const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
       const meta = await pdf.getMetadata().catch(() => null);
       const pages = [];
@@ -68,11 +66,11 @@
         let text = ''; let lastY = null;
         for (const it of tc.items) {
           const y = it.transform ? it.transform[5] : null;
-          if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) text += '\n';
-          text += it.str + (it.hasEOL ? '\n' : '');
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 2 && !text.endsWith('\n')) text += '\n';
+          text += it.str + (it.hasEOL && !it.str.endsWith('\n') ? '\n' : '');
           lastY = y;
         }
-        pages.push({ n: i, text: text.replace(/[ \t]+/g, ' ').replace(/-\n(\w)/g, '$1').trim() });
+        pages.push({ n: i, text: text.replace(/[ \t]+/g, ' ').replace(/-\n(\w)/g, '$1').replace(/\n{2,}/g, '\n').trim() });
         onProgress && onProgress(`Reading page ${i}/${pdf.numPages}`);
       }
       const metaTitle = meta && meta.info && meta.info.Title;
@@ -129,6 +127,21 @@
       this.index = { chunks, df, avg: chunks.length ? total / chunks.length : 1 };
     },
 
+    // Your own highlights/notes (e.g. imported from Lumen) near the retrieved pages.
+    notesFor(passages, max = 12) {
+      const out = []; const seen = new Set();
+      for (const p of passages) {
+        const d = this.get(p.docId);
+        for (const n of d?.notes || []) {
+          if (out.length >= max) return out;
+          const key = `${p.docId}|${n.page}|${n.note}|${n.text}`;
+          if (seen.has(key)) continue;
+          if (n.page == null || Math.abs(n.page - p.page) <= 3) seen.add(key), out.push({ title: d.title, page: n.page, text: n.text, note: n.note, tags: n.tags });
+        }
+      }
+      return out;
+    },
+
     search(query, k = 5, onlyDocId = null) {
       if (!this.index || !this.index.chunks.length || !query) return [];
       const { chunks, df, avg } = this.index; const N = chunks.length; const qt = [...new Set(tokenize(query))];
@@ -154,6 +167,18 @@
       return out;
     },
   };
+
+  let pdfjsPromise = null;
+  function loadPdfJs() {
+    // bundled locally (public/vendor/pdfjs) so PDFs open offline
+    if (!pdfjsPromise) {
+      pdfjsPromise = import('/vendor/pdfjs/pdf.min.mjs').then((m) => {
+        m.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+        return m;
+      }).catch((e) => { pdfjsPromise = null; throw new Error('PDF reader failed to load: ' + e.message); });
+    }
+    return pdfjsPromise;
+  }
 
   const STOP = new Set('the a an of and or to in is are be for on with as by that this it we let then if from at which can not its our us any all such there their these those has have was were will also into than so thus hence where when'.split(' '));
   function tokenize(s) {

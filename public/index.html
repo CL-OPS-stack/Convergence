@@ -4,23 +4,30 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Convergence — Multi-Agent Classroom</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
-<link rel="stylesheet" href="/style.css" />
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script defer src="/render.js"></script>
-<script defer src="/library.js"></script>
-<script defer src="/app.js"></script>
+<meta name="theme-color" content="#7c5cff" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/icons/icon-192.png" />
+<link rel="stylesheet" href="/vendor/katex/katex.min.css" />
+<link rel="stylesheet" href="/css/style.css" />
+<!-- all libraries are bundled locally so the app works offline -->
+<script defer src="/vendor/katex/katex.min.js"></script>
+<script defer src="/vendor/marked.umd.js"></script>
+<script defer src="/vendor/purify.min.js"></script>
+<script defer src="/vendor/jszip.min.js"></script>
+<script defer src="/js/render.js"></script>
+<script defer src="/js/offline-tutor.js"></script>
+<script defer src="/js/library.js"></script>
+<script defer src="/js/app.js"></script>
 </head>
 <body>
 <header class="topbar">
   <button class="icon only-mobile" data-toggle="left" aria-label="Classroom settings">☰</button>
   <div class="brand"><span class="logo">∑</span> Convergence <small>multi-agent classroom</small></div>
   <div class="spacer"></div>
-  <span id="statusPill" class="pill">…</span>
+  <button class="btn ghost hidden" id="installBtn" title="Install as an app">⬇ Install app</button>
+  <span id="netPill" class="pill" title="Connection">…</span>
+  <span id="statusPill" class="pill" title="Which brain the class is using">…</span>
   <button class="icon" id="exportBtn" title="Export session as Markdown">⤓</button>
   <button class="icon" id="settingsBtn" title="Settings">⚙</button>
   <button class="icon only-mobile" data-toggle="right" aria-label="Library">📚</button>
@@ -82,6 +89,7 @@
     <nav class="tabs">
       <button data-tab="library" class="active">Library</button>
       <button data-tab="reader">Reader</button>
+      <button data-tab="lumen">Lumen</button>
       <button data-tab="arxiv">arXiv</button>
     </nav>
     <div class="tab" id="tab-library">
@@ -105,6 +113,12 @@
         <button class="btn" id="askSelBtn">❝ Ask about selection</button>
       </div>
     </div>
+    <div class="tab hidden" id="tab-lumen">
+      <p class="hint">Your <b>LUMEN-LIBRARIES-ARCHIVE</b>. Only books &amp; articles inside folders whose name contains “<span id="lumenWord">mathematics</span>” are shown. Add them once and they stay available offline, with your highlights.</p>
+      <div class="row"><button class="btn" id="lumenRefresh">↻ Refresh</button><button class="btn" id="lumenAddAll">＋ Add all to library</button><button class="btn ghost" id="lumenSync" title="Download/update the mathematics folders from GitHub">⇅ Sync from GitHub</button></div>
+      <div id="lumenStatus" class="progress"></div>
+      <ul id="lumenList" class="docs"></ul>
+    </div>
     <div class="tab hidden" id="tab-arxiv">
       <div class="row"><input id="arxivQ" placeholder="e.g. Riemann hypothesis spectral, cat:math.NT" /><button class="btn" id="arxivBtn">Search</button></div>
       <ul id="arxivResults" class="docs"></ul>
@@ -117,7 +131,16 @@
     <h2>Settings</h2>
     <label>Anthropic API key <small>(stored only in this browser; not needed if the server has one)</small>
       <input id="apiKeyInput" type="password" placeholder="sk-ant-…" autocomplete="off" /></label>
-    <label>Model
+    <label>Brain
+      <select id="providerSel">
+        <option value="auto">Auto: Claude online → local model → offline librarian</option>
+        <option value="anthropic">Claude only (needs internet)</option>
+        <option value="local">Local model only (Ollama / LM Studio / llama.cpp)</option>
+        <option value="offline">Offline librarian only (no AI, answers from your books)</option>
+      </select></label>
+    <label>Local model name <small id="localModelsHint"></small>
+      <input id="localModelInput" placeholder="e.g. qwen3:8b, deepseek-r1:14b, gemma3:12b" /></label>
+    <label>Claude model
       <select id="modelSel">
         <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (balanced)</option>
         <option value="claude-opus-5-5">Claude Opus 5.5 (deepest)</option>

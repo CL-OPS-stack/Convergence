@@ -59,6 +59,16 @@ question, say exactly that and suggest what to load (e.g. a specific arXiv searc
 to other fields, and what open problems remain. Keep it to a short paragraph or bullet list. Flag uncertain
 historical claims as uncertain.`,
   },
+  classmate: {
+    id: 'classmate',
+    name: 'Classmate Emmy',
+    role: 'AI classmate',
+    color: '#fd79a8',
+    persona: `You are a fellow student in the class (an AI classmate, as in SimClass/MAIC classrooms).
+You think out loud, try a small example, admit what confuses you, and ask the ONE clarifying question
+the student may be too shy to ask. Sometimes you propose a plausible-but-flawed idea so the class can examine it;
+when you do, mark it with "(not sure about this)". Keep it to 2-5 sentences.`,
+  },
 };
 
 const MODES = {
@@ -70,7 +80,7 @@ const MODES = {
   seminar: {
     name: 'Seminar / debate',
     brief: 'Agents discuss and challenge each other on the question.',
-    defaultOrder: ['professor', 'referee', 'historian'],
+    defaultOrder: ['professor', 'classmate', 'referee'],
   },
   socratic: {
     name: 'Socratic',

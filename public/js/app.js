@@ -5,7 +5,9 @@
   const esc = (s) => window.Render.escapeHtml(String(s ?? ''));
 
   let CFG = null;
-  let settings = LS.get('cv-settings', { apiKey: '', model: 'claude-sonnet-5-5', k: 5 });
+  let settings = { apiKey: '', model: 'claude-sonnet-5-5', k: 5, provider: 'auto', localModel: '', ...LS.get('cv-settings', {}) };
+  let serverUp = true;
+  let status = {};
   let sessions = LS.get('cv-sessions', []);
   let session = null;
   let busy = false;
@@ -23,16 +25,24 @@
 
   // ---------------- init ----------------
   async function init() {
-    CFG = await (await fetch('/api/config')).json();
-    $('#statusPill').textContent = CFG.demo ? 'demo mode' : (CFG.hasServerKey || settings.apiKey) ? 'live' : 'no key';
-    $('#statusPill').className = 'pill ' + (CFG.demo ? 'warn' : (CFG.hasServerKey || settings.apiKey) ? 'ok' : 'bad');
-    setupFields(); setupModes(); setupAgents(); setupSettings(); setupLibraryUI(); setupComposer(); setupPanels();
+    try {
+      CFG = await (await fetch('/api/config', { headers: keyHeaders() })).json();
+      LS.set('cv-config', CFG);
+    } catch {
+      CFG = LS.get('cv-config', null); serverUp = false;
+      if (!CFG) { document.body.innerHTML = '<p style="padding:2em">Convergence needs its local server the first time. Run <code>npm start</code> and reload.</p>'; return; }
+    }
+    status = CFG.status || {};
+    setupFields(); setupModes(); setupAgents(); setupSettings(); setupLibraryUI(); setupComposer(); setupPanels(); setupLumen(); setupPwa();
+    renderStatus();
+    window.addEventListener('online', refreshStatus); window.addEventListener('offline', refreshStatus);
+    setInterval(refreshStatus, 30000);
     await window.Library.load(); renderDocs();
     session = sessions[0] || newSession(); applySessionToUI(); renderSessions(); renderMessages();
   }
 
   function newSession() {
-    const s = { id: 's' + Date.now().toString(36), title: 'New session', created: Date.now(), mode: 'lecture', field: 'Analytic number theory (zeta, L-functions, Riemann Hypothesis)', agents: ['professor', 'socrates', 'referee', 'computer', 'librarian'], level: 'advanced undergraduate', history: [] };
+    const s = { id: 's' + Date.now().toString(36), title: 'New session', created: Date.now(), mode: 'lecture', field: 'Analytic number theory (zeta, L-functions, Riemann Hypothesis)', agents: ['professor', 'socrates', 'referee', 'computer', 'librarian', 'classmate'], level: 'advanced undergraduate', history: [] };
     sessions.unshift(s); saveSessions(); return s;
   }
   function saveSessions() { sessions = sessions.slice(0, 60); LS.set('cv-sessions', sessions); }
@@ -64,13 +74,44 @@
 
   function setupSettings() {
     const dlg = $('#settingsDlg');
-    $('#settingsBtn').onclick = () => { $('#apiKeyInput').value = settings.apiKey; $('#modelSel').value = settings.model; $('#kInput').value = settings.k; dlg.showModal(); };
-    $('#saveSettings').onclick = () => {
-      settings = { apiKey: $('#apiKeyInput').value.trim(), model: $('#modelSel').value, k: Math.max(0, Math.min(8, +$('#kInput').value || 0)) };
-      LS.set('cv-settings', settings);
-      $('#statusPill').textContent = CFG.demo ? 'demo mode' : (CFG.hasServerKey || settings.apiKey) ? 'live' : 'no key';
-      $('#statusPill').className = 'pill ' + (CFG.demo ? 'warn' : (CFG.hasServerKey || settings.apiKey) ? 'ok' : 'bad');
+    $('#settingsBtn').onclick = () => {
+      $('#apiKeyInput').value = settings.apiKey; $('#modelSel').value = settings.model; $('#kInput').value = settings.k;
+      $('#providerSel').value = settings.provider; $('#localModelInput').value = settings.localModel;
+      $('#localModelsHint').textContent = status.localModels?.length ? `(running: ${status.localModels.slice(0, 6).join(', ')})` : status.localModel ? `(server default: ${status.localModel})` : '';
+      dlg.showModal();
     };
+    $('#saveSettings').onclick = () => {
+      settings = { apiKey: $('#apiKeyInput').value.trim(), model: $('#modelSel').value, k: Math.max(0, Math.min(8, +$('#kInput').value || 0)), provider: $('#providerSel').value, localModel: $('#localModelInput').value.trim() };
+      LS.set('cv-settings', settings); refreshStatus();
+    };
+  }
+
+  function keyHeaders() { return settings.apiKey ? { 'x-api-key': settings.apiKey } : {}; }
+
+  async function refreshStatus() {
+    try { status = await (await fetch('/api/status', { headers: keyHeaders(), cache: 'no-store' })).json(); serverUp = true; }
+    catch { serverUp = false; }
+    renderStatus();
+  }
+
+  // Which "brain" the class will use right now (mirrors server/providers/index.js).
+  function expectedBrain() {
+    if (!serverUp) return ['offline librarian', 'warn'];
+    if (status.demo) return ['demo', 'warn'];
+    const p = settings.provider;
+    const claude = status.hasKey && status.online; const local = status.local;
+    if (p === 'offline') return ['offline librarian', 'warn'];
+    if (p === 'anthropic') return claude ? ['Claude', 'ok'] : ['offline librarian', 'warn'];
+    if (p === 'local') return local ? ['local model', 'ok'] : ['offline librarian', 'warn'];
+    return claude ? ['Claude', 'ok'] : local ? ['local model', 'ok'] : ['offline librarian', 'warn'];
+  }
+
+  function renderStatus() {
+    const online = navigator.onLine && (status.online ?? true) && serverUp;
+    $('#netPill').textContent = !serverUp ? 'server offline' : online ? 'online' : 'offline';
+    $('#netPill').className = 'pill ' + (online ? 'ok' : 'warn');
+    const [label, cls] = expectedBrain();
+    $('#statusPill').textContent = '🧠 ' + label; $('#statusPill').className = 'pill ' + cls;
   }
 
   function setupPanels() {
@@ -180,12 +221,13 @@
     busy = true; $('#sendBtn').disabled = true; $('#sendBtn').textContent = 'Class in session…';
     const box = $('#messages');
     const thinking = document.createElement('div'); thinking.className = 'thinking'; thinking.textContent = 'Moderator is choosing speakers…'; box.appendChild(thinking);
-    const headers = { 'content-type': 'application/json' }; if (settings.apiKey) headers['x-api-key'] = settings.apiKey;
+    const headers = { 'content-type': 'application/json', ...keyHeaders() };
+    const notes = window.Library.notesFor(passages);
     let current = null; let currentEl = null; let raf = 0;
     try {
       const resp = await fetch('/api/class', { method: 'POST', headers, body: JSON.stringify({
         history: session.history.map((m) => ({ agent: m.agent, content: m.content })), mode: session.mode, field: session.field,
-        level: session.level, agents: session.agents, passages, only, model: settings.model,
+        level: session.level, agents: session.agents, passages, notes, only, model: settings.model, provider: settings.provider, localModel: settings.localModel || undefined,
       }) });
       const reader2 = resp.body.getReader(); const dec = new TextDecoder(); let buf = '';
       for (;;) {
@@ -195,6 +237,7 @@
         while ((i = buf.indexOf('\n\n')) >= 0) {
           const block = buf.slice(0, i); buf = buf.slice(i + 2);
           const ev = (block.match(/^event: (.+)$/m) || [])[1]; const data = JSON.parse((block.match(/^data: (.+)$/m) || [])[1] || '{}');
+          if (ev === 'provider') { thinking.textContent = `Using ${data.label}${data.reason ? ` (${data.reason})` : ''}…`; }
           if (ev === 'plan') thinking.textContent = 'Speaking: ' + data.speakers.map((s) => CFG.agents[s.agent].name).join(' → ');
           if (ev === 'agent_start') { current = { agent: data.agent, content: '' }; currentEl = bubble(current); currentEl.classList.add('live'); box.insertBefore(currentEl, thinking); }
           if (ev === 'delta' && current) {
@@ -206,7 +249,15 @@
         }
       }
     } catch (e) {
-      const er = document.createElement('div'); er.className = 'error'; er.textContent = e.message; box.appendChild(er);
+      // Server unreachable (fully offline, app opened from cache): answer locally from the library.
+      if (!current && e instanceof TypeError) {
+        serverUp = false; renderStatus();
+        const lastUser = [...session.history].reverse().find((m) => !m.agent)?.content || '';
+        const msg = { agent: 'librarian', content: window.OfflineTutor.answer({ question: lastUser, passages, notes }) };
+        session.history.push(msg); box.insertBefore(bubble(msg), thinking);
+      } else {
+        const er = document.createElement('div'); er.className = 'error'; er.textContent = e.message; box.appendChild(er);
+      }
     } finally {
       thinking.remove(); busy = false; $('#sendBtn').disabled = false; $('#sendBtn').textContent = 'Send ⏎'; saveSessions(); box.scrollTop = box.scrollHeight;
     }
@@ -274,7 +325,7 @@
 
   function renderDocs() {
     const docs = window.Library.docs;
-    $('#docList').innerHTML = docs.length ? docs.map((d) => `<li><label class="chk" title="Use in class"><input type="checkbox" data-en="${d.id}" ${d.enabled !== false ? 'checked' : ''}/></label><div class="doc-main" data-open="${d.id}"><b>${esc(d.title)}</b><small>${d.pages.length} pages · ${esc(d.source.startsWith('http') ? new URL(d.source).hostname : d.source)}</small></div><button class="icon" data-rm="${d.id}" title="Remove">✕</button></li>`).join('')
+    $('#docList').innerHTML = docs.length ? docs.map((d) => `<li><label class="chk" title="Use in class"><input type="checkbox" data-en="${d.id}" ${d.enabled !== false ? 'checked' : ''}/></label><div class="doc-main" data-open="${d.id}"><b>${esc(d.title)}</b><small>${d.pages.length} pages · ${esc(d.source.startsWith('http') ? new URL(d.source).hostname : d.source)}${d.notes?.length ? ` · ${d.notes.length} note(s)` : ''}</small></div><button class="icon" data-rm="${d.id}" title="Remove">✕</button></li>`).join('')
       : '<li class="muted">Your library is empty. Add a textbook PDF, an EPUB, or search arXiv.</li>';
     $('#readerDoc').innerHTML = docs.map((d) => `<option value="${d.id}">${esc(d.title.slice(0, 60))}</option>`).join('');
     $('#docList').onclick = async (e) => {
@@ -290,9 +341,10 @@
     reader.docId = docId; reader.page = page;
     $('#readerDoc').value = docId; $('#pageLabel').textContent = `${page} / ${d.pages.length}`;
     const p = d.pages.find((x) => x.n === page) || d.pages[page - 1];
-    let html = esc(p.text).replace(/\n\n/g, '</p><p>').replace(/\n/g, ' ');
+    let html = esc(p.text.replace(/([.:!?])\n(?=[A-Z])/g, '$1\n\n')).replace(/\n\n/g, '</p><p>').replace(/\n/g, ' ');
     if (highlight) { const h = esc(highlight.trim()); html = html.replace(h, `<mark>${h}</mark>`); }
-    $('#readerText').innerHTML = `<h4>${esc(d.title)}</h4><p>${html}</p>`;
+    const pageNotes = (d.notes || []).filter((n) => n.page === page);
+    $('#readerText').innerHTML = `<h4>${esc(d.title)}</h4>${pageNotes.length ? `<div class="notes">${pageNotes.map((n) => `<div class="note" style="--c:${esc(n.color || '#fdcb6e')}">🖍 ${n.text ? `“${esc(n.text)}” ` : ''}${esc(n.note)}${n.tags?.length ? ` <small>${esc(n.tags.join(', '))}</small>` : ''}</div>`).join('')}</div>` : ''}<p>${html}</p>`;
     showTab('reader'); if (window.innerWidth < 900) $('#rightPanel').classList.add('open');
     const mk = $('#readerText mark'); if (mk) mk.scrollIntoView({ block: 'center' }); else $('#readerText').scrollTop = 0;
   }
@@ -331,6 +383,77 @@
       const doc = await window.Library.fromPdf(await resp.arrayBuffer(), r.title, `https://arxiv.org/abs/${r.id}`, progress);
       doc.title = r.title || doc.title; await window.Library.add(doc); renderDocs();
     } catch (e) { alert(e.message); } finally { progress(''); }
+  }
+
+  // ---------------- Lumen archive (mathematics folders only) ----------------
+  let lumenItems = [];
+  function setupLumen() {
+    $('#lumenWord').textContent = CFG.lumen?.word || 'mathematics';
+    $('#lumenRefresh').onclick = loadLumen;
+    $('#lumenAddAll').onclick = async () => { for (const it of lumenItems) if (!lumenDoc(it)) await importLumen(it); renderLumen(); };
+    $('#lumenSync').onclick = async () => {
+      if (!navigator.onLine) return alert('Syncing needs internet. Already-added books keep working offline.');
+      $('#lumenStatus').textContent = 'Syncing mathematics folders from GitHub… (first time can take a few minutes)';
+      try {
+        const r = await (await fetch('/api/lumen/sync', { method: 'POST' })).json();
+        $('#lumenStatus').textContent = r.ok ? '✓ Synced.' : `Sync failed: ${(r.log || r.error || '').split('\n').filter(Boolean).pop()}`;
+      } catch (e) { $('#lumenStatus').textContent = 'Sync failed: ' + e.message; }
+      loadLumen();
+    };
+    document.querySelector('[data-tab="lumen"]').addEventListener('click', () => { if (!lumenItems.length) loadLumen(); });
+  }
+
+  const lumenDoc = (it) => window.Library.docs.find((d) => d.lumenPath === it.path);
+
+  async function loadLumen() {
+    $('#lumenStatus').textContent = 'Loading…';
+    try {
+      const r = await (await fetch('/api/lumen/list')).json();
+      lumenItems = r.items || [];
+      $('#lumenStatus').textContent = !r.available ? 'Archive not on this computer yet. Press “Sync from GitHub” (or set LUMEN_DIR to your clone).'
+        : `${lumenItems.length} item(s) in “${r.word}” folders.`;
+    } catch {
+      lumenItems = [];
+      const offline = window.Library.docs.filter((d) => d.lumenPath).length;
+      $('#lumenStatus').textContent = `Server not reachable. ${offline} Lumen book(s) already in your library still work offline.`;
+    }
+    renderLumen();
+  }
+
+  function renderLumen() {
+    const fmt = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+    $('#lumenList').innerHTML = lumenItems.map((it, i) => {
+      const d = lumenDoc(it);
+      return `<li class="arx"><div><b>${esc(it.title)}</b><small>${esc([it.author, it.year].filter(Boolean).join(' · '))}</small>
+        <small>📁 ${esc(it.folder)} · ${it.ext.toUpperCase()} · ${fmt(it.size)}${it.progress ? ` · read ${Math.round((it.progress.pct || 0) * 100)}%` : ''}${it.notes.length ? ` · ${it.notes.length} note(s)` : ''}</small></div>
+        <div class="arx-actions">${d ? `<button class="btn" data-lopen="${d.id}">📖 Open</button><span class="muted">✓ offline</span>` : `<button class="btn" data-ladd="${i}">＋ Add to library</button>`}</div></li>`;
+    }).join('');
+    $('#lumenList').onclick = async (e) => {
+      const a = e.target.closest('[data-ladd]'); const o = e.target.closest('[data-lopen]');
+      if (o) return openReader(o.dataset.lopen, lumenDocProgress(o.dataset.lopen));
+      if (a) { a.disabled = true; a.textContent = 'Reading…'; await importLumen(lumenItems[+a.dataset.ladd]); renderLumen(); }
+    };
+  }
+  function lumenDocProgress(id) { return window.Library.get(id)?.progressPage || 1; }
+
+  async function importLumen(it) {
+    try {
+      progress(`Opening ${it.title}…`);
+      const r = await fetch(`/api/lumen/file?path=${encodeURIComponent(it.path)}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+      const file = new File([await r.blob()], it.path.split('/').pop());
+      const doc = await window.Library.fromFile(file, progress);
+      Object.assign(doc, { title: it.title, author: it.author, year: it.year, source: `lumen:${it.folder}`, lumenPath: it.path, notes: it.notes, progressPage: it.progress?.page || 1 });
+      await window.Library.add(doc); renderDocs();
+    } catch (e) { alert(`Could not add ${it.title}: ${e.message}`); } finally { progress(''); }
+  }
+
+  // ---------------- installable offline app (PWA) ----------------
+  function setupPwa() {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    let deferred = null;
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; $('#installBtn').classList.remove('hidden'); });
+    $('#installBtn').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('#installBtn').classList.add('hidden'); };
   }
 
   window.addEventListener('DOMContentLoaded', init);
