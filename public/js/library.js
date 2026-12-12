@@ -162,14 +162,7 @@
       const m = question.match(/\b(?:pages?|pp?\.?)\s*(\d{1,4})(?:\s*(?:-|–|—|to|through)\s*(\d{1,4}))?/i);
       if (!m) return null;
       const from = Number(m[1]), to = Math.max(from, Number(m[2] || m[1]));
-      const enabled = this.docs.filter((d) => d.enabled !== false);
-      const q = new Set(tokenize(question));
-      let doc = null, best = 0;
-      for (const d of enabled) {
-        const t = tokenize(d.title); const hit = t.filter((w) => q.has(w)).length / Math.max(1, t.length);
-        if (hit > best) { best = hit; doc = d; }
-      }
-      if (best < 0.5) doc = enabled.find((d) => d.id === readerDocId) || (enabled.length === 1 ? enabled[0] : null);
+      const doc = this.pickDoc(question, readerDocId);
       if (!doc) return null;
       const off = this.pageOffset(doc);
       const out = [];
@@ -178,6 +171,41 @@
         if (pg) out.push({ title: off ? `${doc.title} (printed p.${printed})` : doc.title, page: pg.n, text: pg.text.slice(0, 2500), docId: doc.id, requested: true });
       }
       return out.length ? { doc, from, to, offset: off, passages: out, truncated: to - from + 1 > out.length } : null;
+    },
+
+    // "chapter 1" → the first pages of that chapter (found by its heading on the page).
+    chapterFor(question, readerDocId) {
+      const m = question.match(/\bchapter\s+(\d{1,3}|[ivxlc]+)\b/i);
+      if (!m) return null;
+      const doc = this.pickDoc(question, readerDocId);
+      if (!doc) return null;
+      const num = m[1];
+      const head = new RegExp(`^\\s*chapter\\s+${num}\\b`, 'i');
+      const next = /^\s*chapter\s+(\d{1,3}|[ivxlc]+)\b/i;
+      // a chapter's opening page: heading on one of its first lines, and not a contents page
+      const isOpening = (p) => p.text.split('\n').slice(0, 3).some((l) => head.test(l)) && (p.text.match(/chapter\s+\d/gi) || []).length < 4;
+      const start = doc.pages.findIndex(isOpening);
+      if (start < 0) return null;
+      const out = [];
+      const off = this.pageOffset(doc);
+      for (let i = start; i < doc.pages.length && out.length < 8; i++) {
+        const pg = doc.pages[i];
+        if (i > start && pg.text.split('\n').slice(0, 3).some((l) => next.test(l))) break;
+        out.push({ title: `${doc.title}, Chapter ${num}${off ? ` (printed p.${pg.n - off})` : ''}`, page: pg.n, text: pg.text.slice(0, 2500), docId: doc.id, requested: true });
+      }
+      return out.length ? { doc, passages: out } : null;
+    },
+
+    pickDoc(question, readerDocId) {
+      const enabled = this.docs.filter((d) => d.enabled !== false);
+      const q = new Set(tokenize(question));
+      let doc = null, best = 0;
+      for (const d of enabled) {
+        const t = tokenize(d.title); const hit = t.filter((w) => q.has(w)).length / Math.max(1, t.length);
+        if (hit > best) { best = hit; doc = d; }
+      }
+      if (best < 0.5) doc = enabled.find((d) => d.id === readerDocId) || (enabled.length === 1 ? enabled[0] : null);
+      return doc;
     },
 
     search(query, k = 5, onlyDocId = null) {
@@ -223,6 +251,17 @@
 
   // Rebuild lines from glyph positions. Big delimiters ({ } [ ] ( ) ∑ ∫) sit above or below the
   // baseline; grouping by a tolerance relative to the font size keeps "ℕ = {1, 2, 3, …}" on one line.
+  const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ', k: 'ᵏ', m: 'ᵐ', x: 'ˣ', y: 'ʸ', a: 'ᵃ', b: 'ᵇ', c: 'ᶜ', d: 'ᵈ', e: 'ᵉ', j: 'ʲ', t: 'ᵗ', p: 'ᵖ', s: 'ˢ', r: 'ʳ', '*': '*', "'": '′' };
+  const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎', a: 'ₐ', e: 'ₑ', o: 'ₒ', x: 'ₓ', h: 'ₕ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', p: 'ₚ', r: 'ᵣ', s: 'ₛ', t: 'ₜ', u: 'ᵤ', v: 'ᵥ' };
+  // Raised or lowered small text becomes ² / ₙ when Unicode has the characters, else ^(…) / _(…).
+  function script(str, table, mark) {
+    const t = str.replace(/\s+/g, '');
+    if (!t) return str;
+    return [...t].every((c) => table[c]) ? [...t].map((c) => table[c]).join('') : `${mark}(${t})`;
+  }
+  // TeX symbol/extension fonts often carry no Unicode map: their radical sign arrives as 'p'…'t'.
+  const isMathSymbolFont = (name) => /cmex|cmsy|msam|extension|math-?ext|mathsymbols|math-symbols|stixsize|euex/i.test(name || '');
+
   async function pageText(page, tc) {
     const fonts = {};
     try {
@@ -241,12 +280,20 @@
       if (!it.str) continue;
       const x = it.transform[4], y = it.transform[5];
       const h = it.height || Math.abs(it.transform[3]) || 10;
-      const str = mapMathFont(it.str, fonts[it.fontName]);
+      let str = mapMathFont(it.str, fonts[it.fontName]);
+      if (isMathSymbolFont(fonts[it.fontName]) && /^[p-t]$/.test(str.trim())) str = '√';
       const sameLine = cur && Math.abs(y - cur.y) <= 0.9 * Math.max(h, cur.h) && x >= cur.xEnd - 2 * h;
+      // small glyphs above/below the line's baseline = exponents / indices
+      if (sameLine && h < 0.85 * cur.h && /\S/.test(str) && str.trim().length <= 8) {
+        const dy = y - cur.y;
+        if (dy > 0.2 * cur.h) str = script(str, SUP, '^');
+        else if (dy < -0.12 * cur.h) str = script(str, SUB, '_');
+      }
       if (!sameLine) { flush(); cur = { y, h, text: str, xEnd: x + it.width }; continue; }
       const gap = x - cur.xEnd;
-      if (gap > 0.15 * h && !/\s$/.test(cur.text) && !/^\s/.test(str)) cur.text += ' ';
-      cur.text += str; cur.xEnd = Math.max(cur.xEnd, x + it.width); cur.h = Math.max(cur.h, h * 0.8);
+      const isScript = /^[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵏᵐˣʸᵃᵇᶜᵈᵉʲᵗᵖˢʳ′₀-₎ₐₑₒₓₕᵢⱼₖₗₘₙₚᵣₛₜᵤᵥ^_]/.test(str);
+      if (!isScript && gap > 0.15 * h && !/\s$/.test(cur.text) && !/^\s/.test(str)) cur.text += ' ';
+      cur.text += str; cur.xEnd = Math.max(cur.xEnd, x + it.width); if (!isScript) cur.h = Math.max(cur.h, h * 0.8);
     }
     flush();
     return lines.join('\n').replace(/-\n(\w)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
