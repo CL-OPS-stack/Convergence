@@ -106,7 +106,7 @@ small { color: var(--muted); }
 .arx details { font-size: 12px; } .arx-actions { display: flex; gap: 6px; }
 .reader-bar { display: flex; gap: 6px; align-items: center; }
 .reader-bar select { flex: 1; }
-.reader-text { flex: 1; overflow-y: auto; background: var(--panel2); border-radius: 8px; padding: 12px 14px; font-family: Georgia, "Times New Roman", serif; font-size: 15px; line-height: 1.65; min-height: 200px; }
+.reader-text { flex: 1; overflow-y: auto; background: var(--panel2); border-radius: 8px; padding: 12px 14px; font-family: Georgia, "STIX Two Text", "Noto Serif", "Cambria Math", "Noto Sans Math", "STIX Two Math", serif; font-size: 15px; line-height: 1.65; min-height: 200px; }
 .reader-text h4 { font-family: inherit; margin-top: 0; }
 .reader-text mark { background: var(--warn); color: #222; }
 .reader-actions { display: grid; gap: 6px; }
@@ -139,3 +139,9 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 /* Android-app-only settings */
 .app-only { display: none !important; }
 .in-app .app-only { display: grid !important; }
+
+/* Mathematics: slightly larger, never clipped, readable on dark backgrounds */
+.body .katex { font-size: 1.12em; }
+.body .katex-display { margin: 0.8em 0; padding: 6px 2px; }
+.body .katex-display > .katex { white-space: nowrap; }
+.blockquote-math, .body blockquote { font-family: Georgia, "Noto Serif", "Cambria Math", "Noto Sans Math", serif; }

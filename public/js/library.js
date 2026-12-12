@@ -63,14 +63,7 @@
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const tc = await page.getTextContent();
-        let text = ''; let lastY = null;
-        for (const it of tc.items) {
-          const y = it.transform ? it.transform[5] : null;
-          if (lastY !== null && y !== null && Math.abs(y - lastY) > 2 && !text.endsWith('\n')) text += '\n';
-          text += it.str + (it.hasEOL && !it.str.endsWith('\n') ? '\n' : '');
-          lastY = y;
-        }
-        pages.push({ n: i, text: text.replace(/[ \t]+/g, ' ').replace(/-\n(\w)/g, '$1').replace(/\n{2,}/g, '\n').trim() });
+        pages.push({ n: i, text: await pageText(page, tc) });
         onProgress && onProgress(`Reading page ${i}/${pdf.numPages}`);
       }
       const metaTitle = meta && meta.info && meta.info.Title;
@@ -212,6 +205,52 @@
       return out;
     },
   };
+
+  // ---------- PDF text with readable mathematics ----------
+  const DOUBLE_STRUCK = { C: 'ℂ', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' };
+  // Letters set in special math fonts lose their meaning as plain text (ℝ becomes R): restore them.
+  function mapMathFont(str, fontName) {
+    if (!fontName) return str;
+    if (/blackboard|msbm|bbold|doublestruck|dsrom|bbm|dsfont/i.test(fontName)) {
+      return str.replace(/[A-Z]/g, (c) => DOUBLE_STRUCK[c] || String.fromCodePoint(0x1D538 + c.charCodeAt(0) - 65));
+    }
+    if (/fraktur|eufm/i.test(fontName)) {
+      const F = { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' };
+      return str.replace(/[A-Z]/g, (c) => F[c] || String.fromCodePoint(0x1D504 + c.charCodeAt(0) - 65));
+    }
+    return str;
+  }
+
+  // Rebuild lines from glyph positions. Big delimiters ({ } [ ] ( ) ∑ ∫) sit above or below the
+  // baseline; grouping by a tolerance relative to the font size keeps "ℕ = {1, 2, 3, …}" on one line.
+  async function pageText(page, tc) {
+    const fonts = {};
+    try {
+      await page.getOperatorList(); // loads the fonts so their real names are known
+      for (const id of new Set(tc.items.map((it) => it.fontName))) {
+        try { const f = page.commonObjs.get(id); fonts[id] = (f && (f.name || f.loadedName)) || ''; } catch (e) { fonts[id] = ''; }
+      }
+    } catch (e) { /* names unavailable: plain text still works */ }
+    const lines = []; let cur = null; let lastY = null;
+    const flush = () => {
+      if (!cur) return;
+      if (lastY !== null && Math.abs(lastY - cur.y) > 1.7 * cur.h) lines.push('');
+      lines.push(cur.text.replace(/\s+/g, ' ').trim()); lastY = cur.y; cur = null;
+    };
+    for (const it of tc.items) {
+      if (!it.str) continue;
+      const x = it.transform[4], y = it.transform[5];
+      const h = it.height || Math.abs(it.transform[3]) || 10;
+      const str = mapMathFont(it.str, fonts[it.fontName]);
+      const sameLine = cur && Math.abs(y - cur.y) <= 0.9 * Math.max(h, cur.h) && x >= cur.xEnd - 2 * h;
+      if (!sameLine) { flush(); cur = { y, h, text: str, xEnd: x + it.width }; continue; }
+      const gap = x - cur.xEnd;
+      if (gap > 0.15 * h && !/\s$/.test(cur.text) && !/^\s/.test(str)) cur.text += ' ';
+      cur.text += str; cur.xEnd = Math.max(cur.xEnd, x + it.width); cur.h = Math.max(cur.h, h * 0.8);
+    }
+    flush();
+    return lines.join('\n').replace(/-\n(\w)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  }
 
   let pdfjsPromise = null;
   function loadPdfJs() {

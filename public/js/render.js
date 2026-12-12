@@ -1,6 +1,6 @@
 // Markdown + LaTeX rendering that protects math from the markdown parser.
 (function () {
-  const MATH_RE = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<![\\$\w])\$(?!\s)(?:\\\$|[^$\n])+?(?<!\s)\$(?!\w))/g;
+  const MATH_RE = /(\\begin\{(?:equation|align|aligned|gather|multline|cases|pmatrix|bmatrix|vmatrix|matrix|array)\*?\}[\s\S]+?\\end\{(?:equation|align|aligned|gather|multline|cases|pmatrix|bmatrix|vmatrix|matrix|array)\*?\}|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<![\\$\w])\$(?!\s)(?:\\\$|[^$\n])+?(?<!\s)\$(?!\w))/g;
 
   function renderMath(tex, display) {
     try {
@@ -22,7 +22,8 @@
     const maths = [];
     s = s.replace(MATH_RE, (m) => {
       let display = false; let tex = m;
-      if (m.startsWith('$$')) { display = true; tex = m.slice(2, -2); }
+      if (m.startsWith('\\begin')) { display = true; tex = m; }
+      else if (m.startsWith('$$')) { display = true; tex = m.slice(2, -2); }
       else if (m.startsWith('\\[')) { display = true; tex = m.slice(2, -2); }
       else if (m.startsWith('\\(')) tex = m.slice(2, -2);
       else tex = m.slice(1, -1);
