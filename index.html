@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Convergence — Multi-Agent Classroom</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+<link rel="stylesheet" href="/style.css" />
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script defer src="/render.js"></script>
+<script defer src="/library.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <button class="icon only-mobile" data-toggle="left" aria-label="Classroom settings">☰</button>
+  <div class="brand"><span class="logo">∑</span> Convergence <small>multi-agent classroom</small></div>
+  <div class="spacer"></div>
+  <span id="statusPill" class="pill">…</span>
+  <button class="icon" id="exportBtn" title="Export session as Markdown">⤓</button>
+  <button class="icon" id="settingsBtn" title="Settings">⚙</button>
+  <button class="icon only-mobile" data-toggle="right" aria-label="Library">📚</button>
+</header>
+
+<main class="layout">
+  <!-- LEFT: classroom setup -->
+  <aside class="panel left" id="leftPanel">
+    <section>
+      <h3>Field</h3>
+      <select id="domainSel"></select>
+      <select id="areaSel"></select>
+      <select id="topicSel"></select>
+      <input id="customTopic" placeholder="…or type any subfield / topic" />
+    </section>
+    <section>
+      <h3>Mode</h3>
+      <div id="modeList" class="modes"></div>
+    </section>
+    <section>
+      <h3>Agents in the room</h3>
+      <div id="agentList" class="agents"></div>
+    </section>
+    <section>
+      <h3>Your level</h3>
+      <select id="levelSel">
+        <option>high school</option><option>early undergraduate</option>
+        <option selected>advanced undergraduate</option><option>graduate</option><option>researcher</option>
+      </select>
+    </section>
+    <section>
+      <h3>Sessions</h3>
+      <button id="newSessionBtn" class="btn wide">＋ New session</button>
+      <ul id="sessionList" class="sessions"></ul>
+    </section>
+  </aside>
+
+  <!-- CENTER: classroom -->
+  <section class="classroom">
+    <div id="roomHeader" class="room-header"></div>
+    <div id="messages" class="messages"></div>
+    <div id="quoteBar" class="quote-bar hidden"><span id="quoteText"></span><button id="clearQuote" class="icon">✕</button></div>
+    <form id="composer" class="composer">
+      <div class="ask-row">
+        <label>Ask:</label>
+        <select id="askWho"><option value="">Whole class (moderator decides)</option></select>
+        <label class="chk"><input type="checkbox" id="useLibrary" checked /> use my library</label>
+      </div>
+      <textarea id="input" rows="3" placeholder="Ask a question, paste a proof, or say “give me 3 problems on…”. LaTeX welcome: $\zeta(s)$"></textarea>
+      <div class="composer-actions">
+        <div class="quick" id="quickActions"></div>
+        <button class="btn primary" id="sendBtn" type="submit">Send ⏎</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- RIGHT: library & reader -->
+  <aside class="panel right" id="rightPanel">
+    <nav class="tabs">
+      <button data-tab="library" class="active">Library</button>
+      <button data-tab="reader">Reader</button>
+      <button data-tab="arxiv">arXiv</button>
+    </nav>
+    <div class="tab" id="tab-library">
+      <label class="drop" id="dropZone">
+        <input type="file" id="fileInput" multiple accept=".pdf,.epub,.txt,.md,.tex,.html,.htm" hidden />
+        <strong>Drop books & papers</strong><br /><small>PDF · EPUB · TeX · Markdown · TXT · HTML</small>
+      </label>
+      <div class="row"><input id="urlInput" placeholder="Paste article URL (HTML or PDF)" /><button class="btn" id="urlBtn">Add</button></div>
+      <div id="libProgress" class="progress hidden"></div>
+      <ul id="docList" class="docs"></ul>
+    </div>
+    <div class="tab hidden" id="tab-reader">
+      <div class="reader-bar">
+        <select id="readerDoc"></select>
+        <button class="icon" id="prevPage">‹</button><span id="pageLabel">–</span><button class="icon" id="nextPage">›</button>
+      </div>
+      <div class="row"><input id="findInput" placeholder="Search inside this document" /></div>
+      <article id="readerText" class="reader-text"><p class="muted">Open a document from the Library.</p></article>
+      <div class="reader-actions">
+        <button class="btn" id="readPageBtn">📖 Read this page with the class</button>
+        <button class="btn" id="askSelBtn">❝ Ask about selection</button>
+      </div>
+    </div>
+    <div class="tab hidden" id="tab-arxiv">
+      <div class="row"><input id="arxivQ" placeholder="e.g. Riemann hypothesis spectral, cat:math.NT" /><button class="btn" id="arxivBtn">Search</button></div>
+      <ul id="arxivResults" class="docs"></ul>
+    </div>
+  </aside>
+</main>
+
+<dialog id="settingsDlg">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <label>Anthropic API key <small>(stored only in this browser; not needed if the server has one)</small>
+      <input id="apiKeyInput" type="password" placeholder="sk-ant-…" autocomplete="off" /></label>
+    <label>Model
+      <select id="modelSel">
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (balanced)</option>
+        <option value="claude-opus-5-5">Claude Opus 5.5 (deepest)</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 (fast)</option>
+      </select></label>
+    <label>Library passages per question <input id="kInput" type="number" min="0" max="8" value="5" /></label>
+    <menu><button class="btn" value="cancel">Close</button><button class="btn primary" id="saveSettings" value="save">Save</button></menu>
+  </form>
+</dialog>
+</body>
+</html>

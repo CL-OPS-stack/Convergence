@@ -1,0 +1,189 @@
+// Library: stores books/papers in IndexedDB, extracts text (PDF, EPUB, HTML, TeX, MD, TXT),
+// chunks them and retrieves relevant passages with BM25.
+(function () {
+  const DB_NAME = 'convergence-library';
+  let dbp = null;
+
+  function db() {
+    if (dbp) return dbp;
+    dbp = new Promise((resolve, reject) => {
+      const r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('docs', { keyPath: 'id' });
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    return dbp;
+  }
+  async function tx(mode, fn) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const t = d.transaction('docs', mode); const store = t.objectStore('docs');
+      const out = fn(store);
+      t.oncomplete = () => resolve(out && 'result' in out ? out.result : out);
+      t.onerror = () => reject(t.error);
+    });
+  }
+
+  const Library = {
+    docs: [],
+    index: null,
+    async load() {
+      this.docs = (await tx('readonly', (s) => s.getAll())) || [];
+      this.docs.sort((a, b) => b.added - a.added);
+      this.buildIndex();
+      return this.docs;
+    },
+    async add(doc) {
+      doc.id = doc.id || `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      doc.added = Date.now();
+      doc.enabled = true;
+      await tx('readwrite', (s) => s.put(doc));
+      return this.load();
+    },
+    async update(doc) { await tx('readwrite', (s) => s.put(doc)); return this.load(); },
+    async remove(id) { await tx('readwrite', (s) => s.delete(id)); return this.load(); },
+    get(id) { return this.docs.find((d) => d.id === id); },
+
+    // ---------- extraction ----------
+    async fromFile(file, onProgress) {
+      const ext = file.name.split('.').pop().toLowerCase();
+      const title = file.name.replace(/\.[^.]+$/, '');
+      if (ext === 'pdf') return this.fromPdf(await file.arrayBuffer(), title, 'upload', onProgress);
+      if (ext === 'epub') return this.fromEpub(await file.arrayBuffer(), title, onProgress);
+      const text = await file.text();
+      if (ext === 'html' || ext === 'htm') return this.fromHtml(text, title, 'upload');
+      return { title, source: 'upload', pages: paginate(text) };
+    },
+
+    async fromPdf(buf, title, source, onProgress) {
+      const pdfjs = window.pdfjsLib;
+      if (!pdfjs) throw new Error('PDF reader not loaded (check internet connection)');
+      pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+      const meta = await pdf.getMetadata().catch(() => null);
+      const pages = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const tc = await page.getTextContent();
+        let text = ''; let lastY = null;
+        for (const it of tc.items) {
+          const y = it.transform ? it.transform[5] : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) text += '\n';
+          text += it.str + (it.hasEOL ? '\n' : '');
+          lastY = y;
+        }
+        pages.push({ n: i, text: text.replace(/[ \t]+/g, ' ').replace(/-\n(\w)/g, '$1').trim() });
+        onProgress && onProgress(`Reading page ${i}/${pdf.numPages}`);
+      }
+      const metaTitle = meta && meta.info && meta.info.Title;
+      return { title: metaTitle && metaTitle.length > 3 ? metaTitle : title, source, pages };
+    },
+
+    async fromEpub(buf, title, onProgress) {
+      if (!window.JSZip) throw new Error('EPUB reader not loaded');
+      const zip = await window.JSZip.loadAsync(buf);
+      const container = await zip.file('META-INF/container.xml').async('string');
+      const opfPath = container.match(/full-path="([^"]+)"/)[1];
+      const base = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+      const opf = await zip.file(opfPath).async('string');
+      const bookTitle = (opf.match(/<dc:title[^>]*>([^<]+)<\/dc:title>/) || [])[1] || title;
+      const manifest = {};
+      for (const m of opf.matchAll(/<item\b[^>]*>/g)) {
+        const id = (m[0].match(/\bid="([^"]+)"/) || [])[1]; const href = (m[0].match(/\bhref="([^"]+)"/) || [])[1];
+        if (id && href) manifest[id] = decodeURIComponent(href);
+      }
+      const spine = [...opf.matchAll(/<itemref\b[^>]*idref="([^"]+)"/g)].map((m) => manifest[m[1]]).filter(Boolean);
+      const pages = []; let n = 0;
+      for (const href of spine) {
+        const f = zip.file(base + href); if (!f) continue;
+        const html = await f.async('string');
+        const { text } = htmlToText(html);
+        for (const chunk of paginate(text)) pages.push({ n: ++n, text: chunk.text });
+        onProgress && onProgress(`Reading chapter ${pages.length}`);
+      }
+      return { title: bookTitle.trim(), source: 'epub', pages };
+    },
+
+    fromHtml(html, title, source) {
+      const r = htmlToText(html);
+      return { title: r.title || title, source, pages: paginate(r.text) };
+    },
+
+    // ---------- retrieval ----------
+    buildIndex() {
+      const chunks = [];
+      for (const d of this.docs) {
+        if (d.enabled === false) continue;
+        for (const p of d.pages) {
+          const t = p.text; const size = 1100; const step = 850;
+          for (let i = 0; i < Math.max(t.length, 1); i += step) {
+            const text = t.slice(i, i + size);
+            if (text.trim().length < 40) continue;
+            chunks.push({ docId: d.id, title: d.title, page: p.n, text, toks: tokenize(text) });
+            if (i + size >= t.length) break;
+          }
+        }
+      }
+      const df = new Map(); let total = 0;
+      for (const c of chunks) { total += c.toks.length; c.tf = new Map(); for (const w of c.toks) c.tf.set(w, (c.tf.get(w) || 0) + 1); for (const w of c.tf.keys()) df.set(w, (df.get(w) || 0) + 1); }
+      this.index = { chunks, df, avg: chunks.length ? total / chunks.length : 1 };
+    },
+
+    search(query, k = 5, onlyDocId = null) {
+      if (!this.index || !this.index.chunks.length || !query) return [];
+      const { chunks, df, avg } = this.index; const N = chunks.length; const qt = [...new Set(tokenize(query))];
+      const k1 = 1.4; const b = 0.75;
+      const scored = [];
+      for (const c of chunks) {
+        if (onlyDocId && c.docId !== onlyDocId) continue;
+        let s = 0;
+        for (const w of qt) {
+          const f = c.tf.get(w); if (!f) continue;
+          const idf = Math.log(1 + (N - df.get(w) + 0.5) / (df.get(w) + 0.5));
+          s += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * c.toks.length / avg));
+        }
+        if (s > 0) scored.push({ s, c });
+      }
+      scored.sort((a, b2) => b2.s - a.s);
+      const seen = new Set(); const out = [];
+      for (const { c } of scored) {
+        const key = `${c.docId}:${c.page}`; if (seen.has(key)) continue; seen.add(key);
+        out.push({ title: c.title, page: c.page, text: c.text, docId: c.docId });
+        if (out.length >= k) break;
+      }
+      return out;
+    },
+  };
+
+  const STOP = new Set('the a an of and or to in is are be for on with as by that this it we let then if from at which can not its our us any all such there their these those has have was were will also into than so thus hence where when'.split(' '));
+  function tokenize(s) {
+    return (s.toLowerCase().normalize('NFKD').match(/\\?[a-z][a-z0-9]+|\d+/g) || [])
+      .map((w) => w.replace(/^\\/, '')).filter((w) => w.length > 1 && !STOP.has(w))
+      .map((w) => w.replace(/(ies)$/, 'y').replace(/([^s])s$/, '$1'));
+  }
+
+  function paginate(text, size = 3500) {
+    const pages = []; const paras = text.split(/\n\s*\n/); let cur = '';
+    for (const p of paras) {
+      if ((cur + p).length > size && cur) { pages.push(cur.trim()); cur = ''; }
+      cur += p + '\n\n';
+      while (cur.length > size * 1.6) { pages.push(cur.slice(0, size)); cur = cur.slice(size); }
+    }
+    if (cur.trim()) pages.push(cur.trim());
+    return pages.map((t, i) => ({ n: i + 1, text: t }));
+  }
+
+  function htmlToText(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script,style,noscript,nav,footer').forEach((e) => e.remove());
+    doc.querySelectorAll('annotation[encoding="application/x-tex"]').forEach((a) => {
+      const math = a.closest('math'); const tex = a.textContent.trim();
+      if (math) math.replaceWith(doc.createTextNode(math.getAttribute('display') === 'block' ? ` $$${tex}$$ ` : ` $${tex}$ `));
+    });
+    doc.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,li,tr,br,section').forEach((e) => e.append(doc.createTextNode('\n')));
+    const text = (doc.body ? doc.body.textContent : '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
+    return { title: (doc.title || '').trim(), text };
+  }
+
+  window.Library = Library;
+})();
