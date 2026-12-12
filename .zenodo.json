@@ -1,0 +1,22 @@
+{
+  "title": "Convergence: Multi-Agent Classroom for Mathematics and Theoretical Physics",
+  "upload_type": "software",
+  "creators": [
+    {
+      "name": "Carano-o, C.L. C.",
+      "orcid": "0009-0000-9174-4790",
+      "affiliation": "Independent Polymath"
+    }
+  ],
+  "description": "Convergence is a multi-agent interactive classroom for mathematics and theoretical physics. AI agents (lecturer, Socratic tutor, proof referee, computation, librarian, historian, AI classmate) teach and debate, grounded in the user's own books and articles. It runs online with Claude, offline with a local model, or as an offline librarian with no AI, and reads only the mathematics folders of the LUMEN-LIBRARIES-ARCHIVE.",
+  "keywords": [
+    "multi-agent systems",
+    "mathematics education",
+    "theoretical physics",
+    "Riemann Hypothesis",
+    "history of mathematics",
+    "offline-first",
+    "large language models"
+  ],
+  "access_right": "open"
+}
