@@ -142,6 +142,51 @@
       return out;
     },
 
+    // Printed page numbers often differ from PDF page numbers (front matter, roman numerals).
+    // Estimate the shift from page numbers printed in headers/footers; 0 when unsure.
+    pageOffset(doc) {
+      if (doc._offset !== undefined) return doc._offset;
+      const counts = new Map(); let seen = 0;
+      for (const p of doc.pages) {
+        const lines = p.text.split('\n').map((x) => x.trim()).filter(Boolean);
+        for (const l of [lines[0], lines[lines.length - 1]]) {
+          const m = l && (l.match(/^(\d{1,4})$/) || l.match(/^(\d{1,4})\s+[A-Z]/) || l.match(/[a-z]\s+(\d{1,4})$/));
+          if (!m) continue;
+          const off = p.n - Number(m[1]);
+          if (off < 0 || off > 80) continue;
+          counts.set(off, (counts.get(off) || 0) + 1); seen++;
+        }
+      }
+      let best = 0, bestN = 0;
+      counts.forEach((n, off) => { if (n > bestN) { best = off; bestN = n; } });
+      doc._offset = bestN >= Math.max(3, doc.pages.length * 0.1) ? best : 0;
+      return doc._offset;
+    },
+
+    // "pages 3-7", "p. 12", "page 40 to 42" → those pages, from the book named in the question
+    // (or the one open in the Reader, or the only enabled book).
+    pagesFor(question, readerDocId) {
+      const m = question.match(/\b(?:pages?|pp?\.?)\s*(\d{1,4})(?:\s*(?:-|–|—|to|through)\s*(\d{1,4}))?/i);
+      if (!m) return null;
+      const from = Number(m[1]), to = Math.max(from, Number(m[2] || m[1]));
+      const enabled = this.docs.filter((d) => d.enabled !== false);
+      const q = new Set(tokenize(question));
+      let doc = null, best = 0;
+      for (const d of enabled) {
+        const t = tokenize(d.title); const hit = t.filter((w) => q.has(w)).length / Math.max(1, t.length);
+        if (hit > best) { best = hit; doc = d; }
+      }
+      if (best < 0.5) doc = enabled.find((d) => d.id === readerDocId) || (enabled.length === 1 ? enabled[0] : null);
+      if (!doc) return null;
+      const off = this.pageOffset(doc);
+      const out = [];
+      for (let printed = from; printed <= to && out.length < 8; printed++) {
+        const pg = doc.pages.find((p) => p.n === printed + off);
+        if (pg) out.push({ title: off ? `${doc.title} (printed p.${printed})` : doc.title, page: pg.n, text: pg.text.slice(0, 2500), docId: doc.id, requested: true });
+      }
+      return out.length ? { doc, from, to, offset: off, passages: out, truncated: to - from + 1 > out.length } : null;
+    },
+
     search(query, k = 5, onlyDocId = null) {
       if (!this.index || !this.index.chunks.length || !query) return [];
       const { chunks, df, avg } = this.index; const N = chunks.length; const qt = [...new Set(tokenize(query))];

@@ -21,6 +21,16 @@
     if (!passages.length) {
       return head + 'Nothing in your enabled books matched this question. Try different keywords, enable more books, or load a Lumen *Mathematics* book in the Library panel.';
     }
+    // Specific pages were asked for: outline each page instead of hunting for matching words.
+    if (passages.every((p) => p.requested)) {
+      let out = head + `### The pages you asked for\n`;
+      passages.forEach((p, i) => {
+        const lines = sentences(p.text).slice(0, 2);
+        const st = []; for (const m of String(p.text).matchAll(STATEMENT)) if (st.length < 3) st.push(m[1].replace(/\s+/g, ' ').trim());
+        out += `\n**${p.title}, PDF p.${p.page}** [S${i + 1}]\n` + (lines.length ? lines.map((l) => `> ${l}`).join('\n>\n') + '\n' : '') + st.map((x) => `- ${x}`).join('\n') + '\n';
+      });
+      return out + '\n_Tap a source chip to read the full page. Connect to the internet or start the local model for explanations._';
+    }
     const q = new Set(tok(question));
     const all = [];
     passages.forEach((p, i) => sentences(p.text).forEach((s, j) => all.push({ s, src: i + 1, j })));

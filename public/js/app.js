@@ -252,7 +252,9 @@
 
     let passages = [];
     if (quote) passages.push(quote);
-    if ($('#useLibrary').checked && settings.k > 0) {
+    const pageReq = $('#useLibrary').checked ? window.Library.pagesFor(text, reader.docId) : null;
+    if (pageReq) passages = passages.concat(pageReq.passages);
+    else if ($('#useLibrary').checked && settings.k > 0) {
       const recent = session.history.slice(-2).map((m) => m.content).join(' ');
       passages = passages.concat(window.Library.search(`${text} ${quote ? quote.text.slice(0, 300) : ''} ${recent.slice(0, 300)}`, settings.k).filter((p) => !quote || p.text !== quote.text));
     }
