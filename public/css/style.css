@@ -145,3 +145,11 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 .body .katex-display { margin: 0.8em 0; padding: 6px 2px; }
 .body .katex-display > .katex { white-space: nowrap; }
 .blockquote-math, .body blockquote { font-family: Georgia, "Noto Serif", "Cambria Math", "Noto Sans Math", serif; }
+
+/* Focus pages */
+.focus-bar { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; }
+.focus-bar.on { border-color: var(--accent); border-style: solid; }
+.focus-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.focus-btns .btn { padding: 5px 10px; font-size: 13px; }
+.focus-chip { display: inline-block; margin-top: 3px; font-size: 11px; padding: 1px 8px; border-radius: 99px; background: var(--accent); color: #fff; }
+.room-focus { font-size: 12px; color: var(--muted); }

@@ -4,6 +4,8 @@
   const DB_NAME = 'convergence-library';
   let dbp = null;
 
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+
   function db() {
     if (dbp) return dbp;
     dbp = new Promise((resolve, reject) => {
@@ -40,7 +42,45 @@
       await tx('readwrite', (s) => s.put(doc));
       return this.load();
     },
-    async update(doc) { await tx('readwrite', (s) => s.put(doc)); return this.load(); },
+    async update(doc) { await tx('readwrite', (s) => s.put(clone(doc))); return this.load(); },
+
+    // ---------- focus pages: the class reads only this part of a book (PDF page numbers) ----------
+    async setFocus(id, from, to) {
+      const d = this.get(id); if (!d) return;
+      d.focus = { from: Math.min(from, to), to: Math.max(from, to) };
+      return this.update(d);
+    },
+    async clearFocus(id) { const d = this.get(id); if (!d) return; delete d.focus; return this.update(d); },
+    printed(doc, n) { const off = this.pageOffset(doc); return off ? n - off : n; },
+    focusLabel(doc) {
+      if (!doc || !doc.focus) return '';
+      const off = this.pageOffset(doc);
+      const a = doc.focus.from - off, b = doc.focus.to - off;
+      return off ? `printed p.${a}–${b} (PDF ${doc.focus.from}–${doc.focus.to})` : `p.${a}–${b}`;
+    },
+    // Pages of a small focus go to the class whole; a large focus is searched instead.
+    focusPassages(max = 8) {
+      const out = [];
+      for (const d of this.docs) {
+        if (d.enabled === false || !d.focus || d.focus.to - d.focus.from + 1 > max) continue;
+        for (const pg of d.pages) {
+          if (pg.n < d.focus.from || pg.n > d.focus.to || out.length >= max) continue;
+          out.push({ title: `${d.title} (focus, ${this.pageOffset(d) ? 'printed ' : ''}p.${this.printed(d, pg.n)})`, page: pg.n, text: pg.text.slice(0, 2500), docId: d.id, requested: true });
+        }
+      }
+      return out;
+    },
+    // The chapter around a page: from its "Chapter N" heading to the page before the next one.
+    chapterRange(doc, n) {
+      const head = /^\s*chapter\s+(\d{1,3}|[ivxlc]+)\b/i;
+      const opens = (p) => p.text.split('\n').slice(0, 3).some((l) => head.test(l)) && (p.text.match(/chapter\s+\d/gi) || []).length < 4;
+      const idx = doc.pages.findIndex((p) => p.n === n);
+      if (idx < 0) return null;
+      let a = idx; while (a > 0 && !opens(doc.pages[a])) a--;
+      if (!opens(doc.pages[a])) return null;
+      let b = idx + 1; while (b < doc.pages.length && !opens(doc.pages[b])) b++;
+      return { from: doc.pages[a].n, to: doc.pages[b - 1].n };
+    },
     async remove(id) { await tx('readwrite', (s) => s.delete(id)); return this.load(); },
     get(id) { return this.docs.find((d) => d.id === id); },
 
@@ -213,8 +253,11 @@
       const { chunks, df, avg } = this.index; const N = chunks.length; const qt = [...new Set(tokenize(query))];
       const k1 = 1.4; const b = 0.75;
       const scored = [];
+      const focus = new Map(this.docs.filter((d) => d.focus).map((d) => [d.id, d.focus]));
       for (const c of chunks) {
         if (onlyDocId && c.docId !== onlyDocId) continue;
+        const f = !onlyDocId && focus.get(c.docId);
+        if (f && (c.page < f.from || c.page > f.to)) continue;
         let s = 0;
         for (const w of qt) {
           const f = c.tf.get(w); if (!f) continue;

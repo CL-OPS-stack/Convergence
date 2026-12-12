@@ -114,6 +114,15 @@
         <button class="icon" id="prevPage">‹</button><span id="pageLabel">–</span><button class="icon" id="nextPage">›</button>
       </div>
       <div class="row"><input id="findInput" placeholder="Search inside this document" /></div>
+      <div class="focus-bar" id="focusBar">
+        <span id="focusLabel" class="hint">Focus: whole book</span>
+        <div class="focus-btns">
+          <button type="button" class="btn" id="focusFrom" title="Start the focus at this page">⇤ From here</button>
+          <button type="button" class="btn" id="focusTo" title="End the focus at this page">To here ⇥</button>
+          <button type="button" class="btn" id="focusChapter" title="Focus on the chapter of this page">🎯 This chapter</button>
+          <button type="button" class="btn ghost" id="focusClear">Clear</button>
+        </div>
+      </div>
       <article id="readerText" class="reader-text"><p class="muted">Open a document from the Library.</p></article>
       <div class="reader-actions">
         <button class="btn" id="readPageBtn">📖 Read this page with the class</button>

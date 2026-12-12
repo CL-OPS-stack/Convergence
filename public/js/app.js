@@ -37,7 +37,7 @@
       CFG = { agents: A.AGENTS, modes: A.MODES, fields: A.FIELDS, model: settings.model, lumen: { word: 'mathematics' }, status: {}, serverless: true };
     }
     status = CFG.status || {};
-    setupFields(); setupModes(); setupAgents(); setupSettings(); setupLibraryUI(); setupComposer(); setupPanels(); setupLumen(); setupPwa();
+    setupFields(); setupModes(); setupAgents(); setupSettings(); setupLibraryUI(); setupComposer(); setupPanels(); setupLumen(); setupPwa(); setupFocus();
     renderStatus();
     window.addEventListener('online', refreshStatus); window.addEventListener('offline', refreshStatus);
     setInterval(refreshStatus, 30000);
@@ -196,7 +196,8 @@
 
   function renderHeader() {
     const m = CFG.modes[session.mode];
-    $('#roomHeader').innerHTML = `<div><b>${esc(m.name)}</b> · ${esc(session.field)}</div><div class="faces">${session.agents.map((id) => `<span class="face" style="--c:${CFG.agents[id].color}" title="${esc(CFG.agents[id].name)}">${esc(CFG.agents[id].name.split(' ').pop()[0])}</span>`).join('')}</div>`;
+    const focused = (window.Library.docs || []).filter((d) => d.enabled !== false && d.focus);
+    $('#roomHeader').innerHTML = `<div><b>${esc(m.name)}</b> · ${esc(session.field)}${focused.length ? `<div class="room-focus">🎯 ${focused.map((d) => `${esc(d.title)}, ${esc(window.Library.focusLabel(d))}`).join(' · ')}</div>` : ''}</div><div class="faces">${session.agents.map((id) => `<span class="face" style="--c:${CFG.agents[id].color}" title="${esc(CFG.agents[id].name)}">${esc(CFG.agents[id].name.split(' ').pop()[0])}</span>`).join('')}</div>`;
   }
 
   function renderSessions() {
@@ -265,7 +266,9 @@
     let passages = [];
     if (quote) passages.push(quote);
     const pageReq = $('#useLibrary').checked ? (window.Library.pagesFor(text, reader.docId) || window.Library.chapterFor(text, reader.docId)) : null;
+    const focusPages = $('#useLibrary').checked && !pageReq ? window.Library.focusPassages(8) : [];
     if (pageReq) passages = passages.concat(pageReq.passages);
+    else if (focusPages.length) passages = passages.concat(focusPages);
     else if ($('#useLibrary').checked && settings.k > 0) {
       const recent = session.history.slice(-2).map((m) => m.content).join(' ');
       passages = passages.concat(window.Library.search(`${text} ${quote ? quote.text.slice(0, 300) : ''} ${recent.slice(0, 300)}`, settings.k).filter((p) => !quote || p.text !== quote.text));
@@ -396,7 +399,7 @@
 
   function renderDocs() {
     const docs = window.Library.docs;
-    $('#docList').innerHTML = docs.length ? docs.map((d) => `<li><label class="chk" title="Use in class"><input type="checkbox" data-en="${d.id}" ${d.enabled !== false ? 'checked' : ''}/></label><div class="doc-main" data-open="${d.id}"><b>${esc(d.title)}</b><small>${d.pages.length} pages · ${esc(d.source.startsWith('http') ? new URL(d.source).hostname : d.source)}${d.notes?.length ? ` · ${d.notes.length} note(s)` : ''}</small></div><button class="icon" data-rm="${d.id}" title="Remove">✕</button></li>`).join('')
+    $('#docList').innerHTML = docs.length ? docs.map((d) => `<li><label class="chk" title="Use in class"><input type="checkbox" data-en="${d.id}" ${d.enabled !== false ? 'checked' : ''}/></label><div class="doc-main" data-open="${d.id}"><b>${esc(d.title)}</b><small>${d.pages.length} pages · ${esc(d.source.startsWith('http') ? new URL(d.source).hostname : d.source)}${d.notes?.length ? ` · ${d.notes.length} note(s)` : ''}</small>${d.focus ? `<span class="focus-chip">🎯 ${esc(window.Library.focusLabel(d))}</span>` : ''}</div><button class="icon" data-rm="${d.id}" title="Remove">✕</button></li>`).join('')
       : '<li class="muted">Your library is empty. Add a textbook PDF, an EPUB, or search arXiv.</li>';
     $('#readerDoc').innerHTML = docs.map((d) => `<option value="${d.id}">${esc(d.title.slice(0, 60))}</option>`).join('');
     $('#docList').onclick = async (e) => {
@@ -406,11 +409,31 @@
     $('#docList').onchange = async (e) => { const en = e.target.closest('[data-en]'); if (!en) return; const d = window.Library.get(en.dataset.en); d.enabled = en.checked; await window.Library.update(d); };
   }
 
+  function renderFocus() {
+    const d = window.Library.get(reader.docId);
+    $('#focusBar').classList.toggle('on', !!(d && d.focus));
+    $('#focusLabel').textContent = !d ? 'Focus: open a book first' : d.focus ? `🎯 Focus: ${window.Library.focusLabel(d)}. The class reads only these pages.` : 'Focus: whole book';
+    renderHeader();
+  }
+  function setupFocus() {
+    const apply = async (from, to) => { await window.Library.setFocus(reader.docId, from, to); renderDocs(); renderFocus(); };
+    $('#focusFrom').onclick = () => { const d = window.Library.get(reader.docId); if (!d) return; apply(reader.page, d.focus ? Math.max(d.focus.to, reader.page) : reader.page); };
+    $('#focusTo').onclick = () => { const d = window.Library.get(reader.docId); if (!d) return; apply(d.focus ? Math.min(d.focus.from, reader.page) : reader.page, reader.page); };
+    $('#focusChapter').onclick = () => {
+      const d = window.Library.get(reader.docId); if (!d) return;
+      const r = window.Library.chapterRange(d, reader.page);
+      if (!r) { $('#focusLabel').textContent = 'No chapter heading found before this page. Use From here / To here.'; return; }
+      apply(r.from, r.to);
+    };
+    $('#focusClear').onclick = async () => { await window.Library.clearFocus(reader.docId); renderDocs(); renderFocus(); };
+  }
+
   function openReader(docId, page, highlight) {
     const d = window.Library.get(docId); if (!d) return;
     page = Math.max(1, Math.min(d.pages.length, page || 1));
     reader.docId = docId; reader.page = page;
-    $('#readerDoc').value = docId; $('#pageLabel').textContent = `${page} / ${d.pages.length}`;
+    $('#readerDoc').value = docId; $('#pageLabel').textContent = `${page} / ${d.pages.length}${window.Library.pageOffset(d) && page > window.Library.pageOffset(d) ? ` · p.${window.Library.printed(d, page)}` : ''}`;
+    setTimeout(renderFocus, 0);
     const p = d.pages.find((x) => x.n === page) || d.pages[page - 1];
     let html = esc(p.text.replace(/([.:!?])\n(?=[A-Z])/g, '$1\n\n')).replace(/\n\n/g, '</p><p>').replace(/\n/g, ' ');
     if (highlight) { const h = esc(highlight.trim()); html = html.replace(h, `<mark>${h}</mark>`); }
